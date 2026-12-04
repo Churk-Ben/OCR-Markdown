@@ -40,7 +40,7 @@
 
 ## 文档
 
-- [实施指导](docs/IMPLEMENTATION_GUIDE.md)：复用清单、适配细节、重建契约、数据规范、评测与阶段验收。
+- [实施指导](docs/implementation-guide.md)：复用清单、适配细节、重建契约、数据规范、评测与阶段验收。
 - [项目约束](AGENTS.md)：编码、提交和文档维护约定。
 - [变更与验收记录](docs/CHANGELOG.md)。
 
