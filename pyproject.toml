@@ -1,0 +1,16 @@
+[project]
+name = "ocr-markdown"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [{ name = "Churk-Ben", email = "churk_ben@163.com" }]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+ocr_markdown = "ocr_markdown:main"
+ocrmd = "ocr_markdown:main"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
