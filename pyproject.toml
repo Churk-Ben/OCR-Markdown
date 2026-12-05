@@ -10,6 +10,14 @@ dependencies = [
     "huggingface-hub>=0.34,<2",
 ]
 
+[project.optional-dependencies]
+inference = [
+    "pillow>=12,<13",
+    "torch==2.11.0",
+    "torchvision==0.26.0",
+    "transformers==5.10.1",
+]
+
 [project.scripts]
 ocrmd = "ocrmd:main"
 
@@ -18,7 +26,7 @@ requires = ["uv_build>=0.12.1,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = ["ocrmd"]
+module-name = ["ocrmd", "ocrmd_inference"]
 
 [dependency-groups]
 dev = [

@@ -2,7 +2,7 @@
 
 本文面向 OCR-Markdown 课设的后续设计、实现和实验。项目目标是复用 olmOCR 的训练与推理基础设施，对 OvisOCR3 进行手写笔记领域微调，提高内容识别和结构重建质量。
 
-本文是实施指导，不代表相关功能已经完成。当前已实现资源初始化命令 `ocrmd init`，可准备基座模型与固定版本的上游源码；尚未接入模型推理、完成训练或获得性能结果。
+本文是实施指导，不代表所有规划功能已经完成。当前已实现资源初始化命令 `ocrmd init` 和单张图片推理命令 `ocrmd infer`，支持本地 OvisOCR3 生成、结果保存及状态记录；尚未完成训练和正式效果评测。
 
 ## 1. 要求、建议与证据范围
 
@@ -25,8 +25,8 @@
 | --- | --- | --- |
 | olmOCR | 提交 `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` 的源码 | 文末链接固定到该提交，不能将结论自动外推到其他版本 |
 | OvisOCR3 | 官方模型卡、`config.json` 和任务提示词 | 链接指向可变的 `main`；实施时应固定模型 revision |
-| 本地项目 | 现有 `pyproject.toml`、初始化工具和 `AGENTS.md` | Python 要求为 `>=3.12`；下载与开发依赖已锁定，训练、推理依赖待确定 |
-| 兼容性与效果 | 静态源码及文档审阅 | 尚未验证模型加载、梯度、显存、吞吐和微调收益 |
+| 本地项目 | 现有 `pyproject.toml`、初始化与推理工具和 `AGENTS.md` | Python 要求为 `>=3.12`；下载、推理与开发依赖已锁定，训练依赖待确定 |
+| 兼容性与效果 | 静态源码审阅及单张图片 CPU 推理实测 | 已验证本地模型加载和生成；尚未验证 GPU、训练梯度、正式吞吐和微调收益 |
 
 实施时记录上游 commit、模型 revision、依赖版本、数据版本、提示词版本和规范化规则版本。不能将模型配置中的版本字符串直接当成最低兼容版本承诺。
 
@@ -367,7 +367,7 @@ uv run ocrmd init --only source
 uv run ocrmd init --only model --endpoint https://hf-mirror.com
 ```
 
-`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd init`。`ocr_markdown` 和 `python -m ocrmd` 提供相同命令入口。
+`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd init`。`python -m ocrmd` 提供相同命令入口。
 
 | 参数 | 用途 |
 | --- | --- |
@@ -449,9 +449,83 @@ uv build
 3. 将对象加入 `COMMANDS`；需要分组时将多个命令放入父命令的 `subcommands`。
 4. 在处理函数中转换业务配置并处理该模块的异常，顶层入口直接返回处理函数的退出码。
 
-当前只注册 `init`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
+当前注册 `init` 与 `infer`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
 
-## 15. 来源索引
+## 15. 单张图片推理（已实现）
+
+### 15.1 安装与调用
+
+推理逻辑位于与主包并列的 `src/ocrmd_inference/`，不依赖 CLI；`src/ocrmd/commands/infer.py` 负责读取初始化资源清单和转换参数。两个包统一通过根目录 `pyproject.toml` 构建。库接口为 `infer(InferenceOptions(...))`，模型位置与来源由 `ModelSpec` 显式传入。
+
+推理使用 Transformers 后端，锁定 Transformers `5.10.1`、PyTorch `2.11.0` 和 torchvision `0.26.0`。torchvision 是模型 processor 加载所需的依赖。初始化及帮助命令不导入这些推理依赖。
+
+```bash
+# 按锁文件安装推理依赖；Linux 的 PyPI PyTorch 分发包含 CUDA 依赖
+uv sync --locked --extra inference
+
+# 使用 init.json 中已就绪的模型快照；生成结果目录必须不存在
+uv run --no-sync ocrmd infer notes.jpg --output .ocrmd/runs/notes-01
+
+# 限制生成长度并指定设备
+uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
+```
+
+仅使用 CPU 时，可用 uv 的 PyTorch CPU 安装方式，避免下载 CUDA 依赖：
+
+```bash
+uv sync --locked
+uv pip install --torch-backend cpu -e '.[inference]'
+OMP_NUM_THREADS=4 uv run --no-sync ocrmd infer notes.jpg --device cpu
+```
+
+CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分发；其他传递依赖由该次 `uv pip install` 解析。实际版本记录在每次运行的元数据中。后续使用 `--no-sync` 保留该环境；普通 `uv sync` 会按所选 extra 重新同步依赖。CPU 线程数示例用于控制本机运行开销，不代表通用最优值。后端安装方式见 [uv 的 PyTorch 指导](https://docs.astral.sh/uv/guides/integration/pytorch/)。
+
+| 参数 | 行为 |
+| --- | --- |
+| `image` | 单帧图片路径，支持 Pillow 可读取的常见图片；拒绝多帧文件 |
+| `-o/--output DIR` | 新结果目录；省略时在 `<workspace>/runs/` 下创建带时间及随机标识的目录 |
+| `--workspace DIR` | 资源目录，默认 `.ocrmd`；读取 `init.json` 并检查已就绪模型的文件大小与存在性 |
+| `--device auto/cpu/cuda` | 默认 `auto`，优先 CUDA，否则 CPU；显式请求不可用的 CUDA 时失败 |
+| `--max-new-tokens N` | 新生成 token 的上限，默认 4096 |
+| `--min-pixels N` | 处理器最小像素预算，默认 `448 * 448`，不得小于 1024 |
+| `--max-pixels N` | 处理器最大像素预算，默认 `2880 * 2880`，不得小于最小预算 |
+
+处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。首阶段使用官方 `document_markdown` 提示词、非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径尚未经过本机实测。
+
+模型和 processor 只从本地加载，禁用远端自定义代码；首次准备资源仍须运行 `init`。本阶段不接入 vLLM、PDF、批量队列或训练。
+
+### 15.2 结果、状态与失败语义
+
+```text
+<output>/
+├── input.png       # 校正 EXIF 方向并处理透明背景后的 RGB 图片
+├── prompt.txt      # 实际任务提示词
+├── raw.md          # 仅解码回答 token 得到的原始 Markdown
+├── output.md       # 当前与 raw.md 相同，保留模型输出和图片引用
+├── metadata.json   # 版本、输入哈希、生成设置、耗时、状态及问题
+└── images/         # 有有效图片引用时生成裁剪
+```
+
+图片引用遵循模型的 `images/bbox_left_top_right_bottom.jpg` 格式，按校正方向后的输入图片和 `[0, 1000)` 坐标保存裁剪；每次运行使用独立目录。无效坐标或无法处理的图片引用保留原文并记录问题，不读取模型指定的其他路径，也不下载远程图片。
+
+元数据记录输入文件 SHA-256、原始及校正后尺寸、模型仓库和固定 revision、提示词与模板哈希、依赖版本、设备、精度、token 数、视觉网格、耗时及 CUDA 峰值已分配显存。CPU 不填报 CUDA 显存。退出状态如下：
+
+| 状态 | 退出码 | 含义 |
+| --- | --- | --- |
+| `complete` | 0 | 非空回答正常生成结束，且没有未解决的图片引用 |
+| `partial` | 3 | 到达 token 上限、结束原因未知或存在无法保存的图片引用 |
+| `failed` | 1 | 空回答、输入或资源错误、依赖缺失或运行异常 |
+| `interrupted` | 130 | 用户中断 |
+
+`complete` 仅描述执行状态，不证明识别内容准确或没有漏字。到达上限时仍保存已有文本；最后一个 token 同时是结束 token 时按正常结束处理。结果目录创建后的异常或中断会记录状态及错误类型；创建前的参数、文件和资源错误仅报告到标准错误。生成期间中断不能恢复尚未返回的回答 token；进程被强制终止时可能留下 `running` 状态。已有结果目录始终拒绝覆盖，重新运行须选择新目录。
+
+### 15.3 验证范围
+
+安装推理依赖后运行 `uv run --no-sync pytest -q`。针对性测试使用小型模型替身，检查回答边界、结束 token 与长度上限、EXIF 后的裁剪坐标、原始输出保留、异常/中断记录和结果覆盖保护；不下载权重，不断言自然语言识别结果。未安装可选依赖时，推理测试按依赖条件跳过。
+
+真实模型 CPU 推理和打包验收见 [变更文档](CHANGELOG.md)。这些实测验证单张图片执行链路，不代替手写笔记测试集的准确性、结构和完整性评测。
+
+## 16. 来源索引
 
 以下 olmOCR 链接固定到本次调研提交；OvisOCR3 链接在开始实验时还需记录具体 revision。
 

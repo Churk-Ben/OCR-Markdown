@@ -2,6 +2,26 @@
 
 ## 2026-12-05
 
+### 单张图片推理
+
+- 新增并列包 `ocrmd_inference`，提供 `ModelSpec`、`InferenceOptions` 与 `infer` 接口；主包通过 `ocrmd infer IMAGE` 接入，业务包不依赖 CLI。
+- 从初始化清单选择已就绪的固定模型版本，使用 Transformers 本地加载 OvisOCR3，采用官方 Markdown 提示词、非思考模板与贪心生成。
+- 添加 `inference` 可选依赖组，锁定 Transformers 5.10.1、PyTorch 2.11.0 与 torchvision 0.26.0；构建列表纳入推理包，初始化与帮助命令保持可在无推理依赖的环境运行。
+- 支持 CPU/CUDA 设备选择、生成长度和像素预算，校正 EXIF 方向、处理透明背景并拒绝多帧输入。
+- 在独立结果目录保存处理后输入、提示词、原始 Markdown、输出 Markdown、有效图片裁剪及运行元数据；拒绝覆盖已有目录，不改写模型文本。
+- 区分正常结束、截断、空回答、无效图片引用、异常与用户中断，保存版本、哈希、token 数、耗时及结束原因；部分完成返回 3，失败返回 1。
+- 在实施指导中补充安装、调用、库边界、产物、退出状态和验证范围；CPU 安装使用 `+cpu` 分发，后续以 `--no-sync` 保留环境。
+
+### 单张图片推理验收
+
+- 16 项行为测试通过，其中新增 7 项针对回答 token 截取、EOS/长度边界、EXIF 后裁剪、原始输出保留、覆盖保护及异常/中断落盘的模拟场景；不加载模型权重，不断言自然语言识别结果。
+- Ruff 检查、格式检查、`uv lock --check`、`git diff --check` 与源码包/wheel 构建通过。wheel 包含主包和推理包，未包含下载资源或评测空包。
+- 在无 PyTorch 的隔离 wheel 环境验证导入、帮助、初始化预览，以及缺少推理依赖时的失败记录。
+- 本机 Intel Core Ultra 7 155H、Python 3.12.13、PyTorch 2.11.0+cpu、torchvision 0.26.0+cpu、Pillow 12.3.0，设置 `OMP_NUM_THREADS=4` 和 `HF_HUB_OFFLINE=1`，使用已下载模型 revision `5b252386ba615bd464a5a26597560eaba87dae5c` 实测。
+- 使用公开 [OCR 图片样例](https://huggingface.co/datasets/hf-internal-testing/fixtures_ocr/tree/main) 中的 `iam_picture.jpeg`（248×76）生成 2 个 token 并以 EOS 结束，总耗时约 6.8 秒；将预算设为 1 后保留输出并记录 `partial/length`，退出码为 3。
+- 同源 `SROIE-receipt.jpeg`（463×463）生成 296 个 token，保存 Markdown/HTML 表格及 1 个有效图片裁剪，记录 `complete/eos`，总耗时约 25.0 秒。上述时间为单次功能实测，包含加载开销，不是性能基准。
+- 实测产物位于 `.ocrmd/runs/iam-cpu-02/`、`.ocrmd/runs/iam-cpu-truncated/` 与 `.ocrmd/runs/receipt-cpu/`，不纳入 Git。GPU、整页中文手写笔记质量、正式评测和训练尚未验证；正常结束不代表识别准确。
+
 ### 主包命名与并列包布局
 
 - 将主包从 `src/ocr_markdown/` 更名为 `src/ocrmd/`，同步业务代码、测试导入和实施指导中的路径。
