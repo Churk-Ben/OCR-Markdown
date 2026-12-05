@@ -26,9 +26,20 @@
 
 ## 当前状态
 
-项目处于方案设计阶段，已有 Python 项目骨架和实施指导文档。
-尚未完成模型接入、训练或性能验证，当前命令行入口仅为占位程序。
-仓库声明 Python `>=3.12`，训练和推理依赖尚未确定，暂不提供可用的 OCR 运行命令。
+已实现资源初始化和 OvisOCR3 单张图片推理，支持保存 Markdown、图片裁剪及运行元数据。
+已验证 CPU 推理闭环；GPU、正式效果评测和训练尚未验证。
+
+## 命令行
+
+需要 Python `>=3.12` 和 `uv`；默认 `init` 获取上游源码还需要 `git` 与 `gh`。
+
+```bash
+uv sync --locked --extra inference                       # 安装推理依赖
+uv run --no-sync ocrmd init                              # 准备模型和上游源码
+uv run --no-sync ocrmd infer notes.jpg --device cuda      # 单张图片推理
+```
+
+结果默认保存到 `.ocrmd/runs/`；参数见 `ocrmd --help` 和 `ocrmd infer --help`，CPU 安装方式见[实施指导](docs/implementation-guide.md#151-安装与调用)。
 
 ## 实施顺序
 
@@ -44,7 +55,7 @@
 - [项目约束](AGENTS.md)：编码、提交和文档维护约定。
 - [变更与验收记录](docs/CHANGELOG.md)。
 
-指导文档的 olmOCR 源码分析固定到提交 `f7cfe4c22098`；OvisOCR3 的具体模型 revision 与兼容依赖需在实施时锁定。
+指导文档的 olmOCR 源码分析固定到提交 `f7cfe4c22098`；模型 revision 由 `init` 解析并记录，推理依赖已锁定。
 
 ## 许可与来源
 
