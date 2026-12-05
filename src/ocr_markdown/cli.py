@@ -9,7 +9,7 @@ from ocr_markdown.commands import COMMANDS
 
 GLOBAL_ARGUMENTS = (
     Argument(
-        ("--version",),
+        ("-v", "--version",),
         {"action": "version", "version": f"%(prog)s {version('ocr-markdown')}"},
     ),
 )
