@@ -2,6 +2,20 @@
 
 ## 2026-12-05
 
+### 主包命名与并列包布局
+
+- 将主包从 `src/ocr_markdown/` 更名为 `src/ocrmd/`，同步业务代码、测试导入和实施指导中的路径。
+- 在根目录 `pyproject.toml` 显式配置构建包列表；分发名称仍为 `ocr-markdown`，`ocrmd` 与兼容命令 `ocr_markdown` 均指向 `ocrmd:main`，模块入口改为 `python -m ocrmd`。
+- 修订 `AGENTS.md`：功能按需抽离为 `src/` 下使用 `ocrmd_` 前缀的并列包，共用根目录依赖与构建配置；推理和评测包在实现功能时再创建。
+- 整理 CLI 参数声明的格式。
+
+### 包布局验收
+
+- `uv sync --locked`、9 项既有行为测试、Ruff 检查与格式检查通过，未新增测试。
+- 源码包及从源码包构建的 wheel 均成功生成；检查 wheel 包含主包全部 Python 文件、正确命令入口，且不包含旧导入包或未实现的功能包。
+- 在仓库外验证 `ocrmd`、`ocr_markdown` 和 `python -m ocrmd` 的帮助、版本及初始化预览，预览未创建文件。
+- 在隔离环境离线安装 wheel，执行 `python -I -m ocrmd init --dry-run` 成功；`git diff --check` 通过。
+
 ### 项目级提示与模块化约定
 
 - 在 `AGENTS.md` 追加项目目标、技术路线、重建原则、开发环境、命令注册方式和资源管理约定。

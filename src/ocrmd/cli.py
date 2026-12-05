@@ -4,12 +4,15 @@ import argparse
 from collections.abc import Sequence
 from importlib.metadata import version
 
-from ocr_markdown.command import Argument, Command, register_commands
-from ocr_markdown.commands import COMMANDS
+from ocrmd.command import Argument, Command, register_commands
+from ocrmd.commands import COMMANDS
 
 GLOBAL_ARGUMENTS = (
     Argument(
-        ("-v", "--version",),
+        (
+            "-v",
+            "--version",
+        ),
         {"action": "version", "version": f"%(prog)s {version('ocr-markdown')}"},
     ),
 )

@@ -4,8 +4,8 @@ import argparse
 import os
 from pathlib import Path
 
-from ocr_markdown.cli import main
-from ocr_markdown.command import Argument, Command, positive_int
+from ocrmd.cli import main
+from ocrmd.command import Argument, Command, positive_int
 
 
 def test_composed_commands_dispatch_with_runtime_defaults(tmp_path, monkeypatch):

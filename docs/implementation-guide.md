@@ -367,7 +367,7 @@ uv run ocrmd init --only source
 uv run ocrmd init --only model --endpoint https://hf-mirror.com
 ```
 
-`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd init`。`ocr_markdown` 和 `python -m ocr_markdown` 提供相同命令入口。
+`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd init`。`ocr_markdown` 和 `python -m ocrmd` 提供相同命令入口。
 
 | 参数 | 用途 |
 | --- | --- |
@@ -433,10 +433,10 @@ uv build
 
 | 位置 | 职责 |
 | --- | --- |
-| `src/ocr_markdown/command.py` | `Argument` 参数声明、`Command` 命令或命令组及递归注册 |
-| `src/ocr_markdown/commands/init.py` | 初始化参数、`InitOptions` 转换与初始化错误处理 |
-| `src/ocr_markdown/commands/__init__.py` | 通过 `COMMANDS` 元组显式组合内置命令 |
-| `src/ocr_markdown/cli.py` | 全局参数、解析器构造和所选命令的分发 |
+| `src/ocrmd/command.py` | `Argument` 参数声明、`Command` 命令或命令组及递归注册 |
+| `src/ocrmd/commands/init.py` | 初始化参数、`InitOptions` 转换与初始化错误处理 |
+| `src/ocrmd/commands/__init__.py` | 通过 `COMMANDS` 元组显式组合内置命令 |
+| `src/ocrmd/cli.py` | 全局参数、解析器构造和所选命令的分发 |
 
 `Argument` 的 `names` 声明位置参数或选项名称，`options` 传递 `argparse.add_argument` 支持的配置。需要读取环境变量等运行时状态时使用 `default_factory`，它在每次构造解析器时求值；同一参数声明可以复用于多个命令，注册过程不会修改声明数据。
 

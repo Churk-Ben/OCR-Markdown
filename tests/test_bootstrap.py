@@ -8,9 +8,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from ocr_markdown import bootstrap
-from ocr_markdown.bootstrap import InitError, InitOptions, initialize
-from ocr_markdown.cli import main
+from ocrmd import bootstrap
+from ocrmd.bootstrap import InitError, InitOptions, initialize
+from ocrmd.cli import main
 
 MODEL_SHA = "a" * 40
 

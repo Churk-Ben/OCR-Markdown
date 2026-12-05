@@ -5,8 +5,8 @@ import os
 import sys
 from pathlib import Path
 
-from ocr_markdown.bootstrap import DEFAULT_MODEL, DEFAULT_OLMOCR_COMMIT, InitError, InitOptions, initialize
-from ocr_markdown.command import Argument, Command, positive_int
+from ocrmd.bootstrap import DEFAULT_MODEL, DEFAULT_OLMOCR_COMMIT, InitError, InitOptions, initialize
+from ocrmd.command import Argument, Command, positive_int
 
 
 def run(args: argparse.Namespace) -> int:
