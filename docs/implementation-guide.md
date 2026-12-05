@@ -427,7 +427,31 @@ uv build
 
 模拟下载失败只验证版本记录与重试调用，不验证 Hub 的真实字节级断点续传。本地 Git 测试验证实际检出和文件保护，但替换了 `gh` 克隆调用，不验证 GitHub 认证或网络行为。当前测试也不包含真实多进程竞争。网络实测结果与局限记录在 [CHANGELOG.md](CHANGELOG.md)。
 
-## 14. 来源索引
+## 14. 命令行扩展（已实现）
+
+命令行使用声明式参数和显式注册表组合。新增模块通过独立命令声明接入，顶层入口不包含按命令名称分支的业务逻辑。
+
+| 位置 | 职责 |
+| --- | --- |
+| `src/ocr_markdown/command.py` | `Argument` 参数声明、`Command` 命令或命令组及递归注册 |
+| `src/ocr_markdown/commands/init.py` | 初始化参数、`InitOptions` 转换与初始化错误处理 |
+| `src/ocr_markdown/commands/__init__.py` | 通过 `COMMANDS` 元组显式组合内置命令 |
+| `src/ocr_markdown/cli.py` | 全局参数、解析器构造和所选命令的分发 |
+
+`Argument` 的 `names` 声明位置参数或选项名称，`options` 传递 `argparse.add_argument` 支持的配置。需要读取环境变量等运行时状态时使用 `default_factory`，它在每次构造解析器时求值；同一参数声明可以复用于多个命令，注册过程不会修改声明数据。
+
+`Command` 有两种组合方式：叶子命令提供 `handler`；命令组提供 `subcommands`。两者不可同时声明，命令组要求显式选择子命令。组级参数放在子命令名称之前，例如未来命令可采用 `ocrmd data --workspace PATH inspect` 的调用形式。
+
+接入新模块时：
+
+1. 在 `commands/` 中创建独立模块，声明参数和返回整数退出码的处理函数。
+2. 通过 `Command` 将名称、帮助信息、参数及处理函数组合成命令对象。
+3. 将对象加入 `COMMANDS`；需要分组时将多个命令放入父命令的 `subcommands`。
+4. 在处理函数中转换业务配置并处理该模块的异常，顶层入口直接返回处理函数的退出码。
+
+当前只注册 `init`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
+
+## 15. 来源索引
 
 以下 olmOCR 链接固定到本次调研提交；OvisOCR3 链接在开始实验时还需记录具体 revision。
 
