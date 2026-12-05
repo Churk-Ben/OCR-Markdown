@@ -2,7 +2,7 @@
 
 本文面向 OCR-Markdown 课设的后续设计、实现和实验。项目目标是复用 olmOCR 的训练与推理基础设施，对 OvisOCR3 进行手写笔记领域微调，提高内容识别和结构重建质量。
 
-本文是实施指导，不代表相关功能已经完成。当前仓库只有 Python 项目骨架；尚未接入模型、完成训练或获得性能结果。
+本文是实施指导，不代表相关功能已经完成。当前已实现资源初始化命令 `ocrmd init`，可准备基座模型与固定版本的上游源码；尚未接入模型推理、完成训练或获得性能结果。
 
 ## 1. 要求、建议与证据范围
 
@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | olmOCR | 提交 `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` 的源码 | 文末链接固定到该提交，不能将结论自动外推到其他版本 |
 | OvisOCR3 | 官方模型卡、`config.json` 和任务提示词 | 链接指向可变的 `main`；实施时应固定模型 revision |
-| 本地项目 | 现有 `pyproject.toml`、代码骨架和 `AGENTS.md` | 当前 Python 要求为 `>=3.12`，没有训练、推理依赖锁定 |
+| 本地项目 | 现有 `pyproject.toml`、初始化工具和 `AGENTS.md` | Python 要求为 `>=3.12`；下载与开发依赖已锁定，训练、推理依赖待确定 |
 | 兼容性与效果 | 静态源码及文档审阅 | 尚未验证模型加载、梯度、显存、吞吐和微调收益 |
 
 实施时记录上游 commit、模型 revision、依赖版本、数据版本、提示词版本和规范化规则版本。不能将模型配置中的版本字符串直接当成最低兼容版本承诺。
@@ -343,7 +343,89 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 这些条件不影响先整理规则和准备样例，但正式训练配置、性能预算及最终验收阈值应在条件明确后确定。
 
-## 13. 来源索引
+## 13. 资源初始化（已实现）
+
+### 13.1 使用方式
+
+在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。
+
+```bash
+# 安装锁定的项目与开发依赖
+uv sync --locked
+
+# 查看计划，不联网也不写入目录
+uv run ocrmd init --dry-run
+
+# 准备 OvisOCR3 和锁定提交的 olmOCR 源码
+uv run ocrmd init
+
+# 使用镜像准备模型，源码仍从 GitHub 获取
+uv run ocrmd init --endpoint https://hf-mirror.com
+
+# 分别准备资源
+uv run ocrmd init --only source
+uv run ocrmd init --only model --endpoint https://hf-mirror.com
+```
+
+`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd init`。`ocr_markdown` 和 `python -m ocr_markdown` 提供相同命令入口。
+
+| 参数 | 用途 |
+| --- | --- |
+| `--workspace PATH` | 资源目录，默认为当前目录下 `.ocrmd`；相对路径按执行目录解析 |
+| `--only all/model/source` | 选择资源，默认全部准备，先源码后模型 |
+| `--model-id namespace/name` | 模型仓库，默认 `ATH-MaaS/OvisOCR3` |
+| `--model-revision REV` | 模型分支、标签或完整提交，默认 `main`；首次解析后锁定实际提交 |
+| `--olmocr-revision SHA` | 上游完整 40 位小写提交，默认本指导文档调研提交 |
+| `--endpoint URL` | 模型下载端点；未传入时使用 `HF_ENDPOINT` 或官方站点 |
+| `--max-workers N` | 模型文件下载并发数，默认 4，须大于零 |
+| `--dry-run` | 只显示传入参数构成的计划，不解析远端版本、不检查已有资源 |
+
+模型认证沿用 Hub 的环境变量或本地登录状态，可使用 `HF_TOKEN`。端点参数不接受嵌入凭据；资源记录不保存认证 token。
+
+### 13.2 目录与版本记录
+
+```text
+.ocrmd/
+├── init.json
+├── .init.lock
+├── models/
+│   └── ATH-MaaS/OvisOCR3/<模型提交>/
+└── sources/
+    └── olmocr/<上游提交>/
+```
+
+`init.json` 分别记录模型与源码的来源、实际提交、相对路径和状态。模型记录还保存请求 revision、下载端点及文件清单。下载完整模型快照，包括权重、配置、tokenizer、processor 和提示词；实际文件以模型仓库清单为准。
+
+默认资源目录已被 Git 忽略。模型、上游仓库和下载缓存均不会进入本项目提交。使用自定义工作目录时，建议放在仓库外；若放在仓库内，应自行配置对应忽略规则。
+
+模型的 `main` 首次解析后，会通过当前资源记录复用同一实际提交。需要新模型版本时显式传入提交 SHA，或使用新的工作目录；不会在每次运行时静默跟随远端分支。不同提交保存在独立目录，`init.json` 记录当前选用的资源。
+
+源码通过 `gh repo clone` 获取并以 detached HEAD 检出固定提交。已有目录必须具备正确 origin、提交及干净工作区；存在修改或未跟踪文件时命令停止，不自动 reset、pull 或覆盖。建议将该目录作为上游参考，需要开发修改时另建工作副本。
+
+### 13.3 重复执行与失败恢复
+
+- 同一工作目录使用文件锁，避免两个初始化进程同时写入状态。
+- 就绪模型通过文件存在性和大小检查后直接复用，不重新访问远端；这不是内容哈希校验。
+- 未完成模型下载保持 `downloading` 状态，重跑时使用已解析提交和 Hub 的下载缓存继续。
+- 检测到缺失或大小不符的文件时重新获取；全部文件通过检查后才标记 `ready`。
+- 源码在临时目录完成检出与验证后再放入正式目录，失败不会留下半成品正式目录。
+- 两项资源分别保存状态。模型失败不撤销已完成的源码准备，修复网络后重跑即可。
+- `init` 只保证资源准备，不验证模型架构能否被训练或推理后端加载。
+
+正常完成返回 0，初始化错误返回 1，命令行参数解析错误返回 2，用户中断返回 130。具体错误会写入标准错误输出，资源路径和执行进度写入标准输出。
+
+### 13.4 开发检查
+
+```bash
+uv run ruff check src tests
+uv run ruff format --check src tests
+uv run pytest -q
+uv build
+```
+
+自动化测试使用临时本地 Git 仓库和模拟模型服务，覆盖锁定版本、下载恢复、清单校验及源码修改保护，不需要 GPU 或下载真实模型。网络实测结果与局限记录在 [CHANGELOG.md](CHANGELOG.md)。
+
+## 14. 来源索引
 
 以下 olmOCR 链接固定到本次调研提交；OvisOCR3 链接在开始实验时还需记录具体 revision。
 
@@ -363,5 +445,6 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 - [S13：olmOCR 基准测试类型与默认规则](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/bench/tests.py)
 - [S14：PDF 过滤器](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/filter/filter.py)
 - [S15：GRPO 训练](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/train/grpo_train.py)
+- [Hugging Face Hub 下载 API](https://huggingface.co/docs/huggingface_hub/package_reference/file_download)：初始化工具使用 `snapshot_download` 与 `hf_hub_download`。
 
 项目约束见 [AGENTS.md](../AGENTS.md)；实现变更与验收记录统一写入 [CHANGELOG.md](CHANGELOG.md)。
