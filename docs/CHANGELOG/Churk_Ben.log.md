@@ -6,7 +6,7 @@
 
 - 更新 [AGENTS.md](../../AGENTS.md)，将变更说明和验收记录改为写入 `docs/CHANGELOG/<name>.log.md`；明确 author 取名、文件名兼容、日期顺序及只维护本人日志的约定，不新增共享索引。
 - 按 Git 历史署名将原有记录拆分到 `Churk-Ben.log.md`、`Churk_Ben.log.md` 和 `billow-css.log.md`，保留不同署名及全部历史正文；同步[实施指导](../implementation-guide.md)入口。
-- 保留旧路径的简短入口页，使未修改的 README 链接继续有效；入口页不再追加记录。
+- 删除旧路径入口页，不保留兼容文件；[README](../../README.md) 的变更记录链接直接指向新目录。
 - 验收：原有 20 个小节逐节比较一致；检查文档相对链接、Markdown 围栏及 `git diff --check`。本次仅迁移文档，未新增或运行代码测试；按 author 拆分可减少跨作者冲突，不消除同一 author 的并行编辑冲突。
 
 ### OmniDocBench 数据集初始化

@@ -53,7 +53,7 @@ uv run --no-sync ocrmd infer notes.jpg --device cuda      # 单张图片推理
 
 - [实施指导](docs/implementation-guide.md)：复用清单、适配细节、重建契约、数据规范、评测与阶段验收。
 - [项目约束](AGENTS.md)：编码、提交和文档维护约定。
-- [变更与验收记录](docs/CHANGELOG.md)。
+- [变更与验收记录](docs/CHANGELOG/)。
 
 指导文档的 olmOCR 源码分析固定到提交 `f7cfe4c22098`；模型 revision 由 `init` 解析并记录，推理依赖已锁定。
 
