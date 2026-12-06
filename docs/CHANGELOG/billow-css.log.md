@@ -2,6 +2,13 @@
 
 ## 2026-12-06
 
+### 同步远端并验收 CASIA 默认子集
+
+- 获取远端 `main` 至 `f5ae78c`，将 CASIA 功能分支的三个提交重放到最新主线；解决 `pyproject.toml` 依赖列表冲突，保留主线配置和 CASIA 所需的 `pillow`、`pyarrow` 基础依赖。未推送远端。
+- 本机实际执行 `python -m ocrmd sync --only casia`，从 Hugging Face 官方端点导出固定提交 `2974a15ceab0657047a28d2a71b76bd7544d4663` 的 8,000 条训练行和 2,000 条测试行，退出码为 0；产物位于 `.ocrmd/datasets/Teklia/CASIA-HWDB2-line/<提交>/`，不纳入 Git。
+- 在受限网络环境重复执行同一命令，成功复用现有数据，未重新访问远端。逐张使用 Pillow 验证全部 10,000 张 PNG，确认标签键唯一、文本非空、图片数正确，且 `init.json`、`meta.json` 与标签中的 split 计数一致，资源状态为 `ready`。
+- 同步后 28 项既有测试、Ruff 检查与格式检查、离线 `uv lock --check` 及 `git diff --check` 通过；未新增测试，未执行完整 split 下载、真实中断恢复或训练。README 与 AGENTS 未新增修改。
+
 ### CASIA 同步实施指导
 
 - 实施指导第 13 节补充 `--only casia`、`--casia-full`、默认 8,000 条训练行加 2,000 条测试行、CASIA 目录与 `labels.tsv`/`meta.json` 格式、断点续跑及各资源状态说明，并注明 `pyarrow` 与 `pillow` 位于基础依赖。
