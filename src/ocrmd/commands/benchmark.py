@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from ocrmd.command import Argument, Command, positive_int
 from ocrmd.resources import model_from_workspace, select_model
-from ocrmd_bootstrap import InitError, load_manifest
+from ocrmd_bootstrap import InitError, dataset_record, load_manifest
 from ocrmd_evaluation import BenchmarkOptions, EvaluationError, evaluate
 from ocrmd_inference import InferenceError
 
@@ -24,9 +24,11 @@ def run(args: argparse.Namespace) -> int:
         model = select_model(workspace, args.model, baseline=args.baseline, fallback_prompts=False)
         dataset = args.dataset
         if dataset is None:
-            record = load_manifest(workspace).get("dataset", {})
+            record = dataset_record(load_manifest(workspace), "omnidocbench")
             if record.get("status") != "ready":
-                raise EvaluationError("数据集尚未就绪，请执行 ocrmd sync --only dataset 或指定 --dataset")
+                raise EvaluationError(
+                    "数据集尚未就绪，请执行 ocrmd sync --only dataset --datasets omnidocbench 或指定 --dataset"
+                )
             dataset = (workspace / record["local_path"]).resolve()
             dataset.relative_to(workspace)
         prompt = args.prompt

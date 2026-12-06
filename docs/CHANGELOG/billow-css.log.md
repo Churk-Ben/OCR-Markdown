@@ -2,6 +2,14 @@
 
 ## 2026-12-06
 
+### 按审核建议统一数据集列表
+
+- 将 OmniDocBench、CASIA 登记为统一数据集目录，bootstrap 按所选列表遍历并分派快照下载或行图导出策略；`--only dataset` 默认同步两者，新增 `--datasets omnidocbench casia` 支持选择列表，`--only casia` 保留为兼容别名。
+- 在现有 `ocrmd_bootstrap` 包内分离 `config.py`（默认配置、数据集目录与选项校验）、`manifest.py`（列表访问、迁移与原子写入）及 `errors.py`（公共异常），下载与编排保留在 `bootstrap.py`；未新增功能包或依赖。
+- 清单升级为 `schema_version: 2`，数据集统一保存在带名称的 `datasets` 列表；读取 v1 时保留原 `dataset`、`casia` 的版本、状态和路径并归入列表，只读不写盘，同步时在锁内保存。迁移为单向升级，旧程序不能读取新版清单。默认评测按名称选择 OmniDocBench，不依赖列表顺序。
+- 验收：32 项测试、Ruff 检查与格式检查、离线锁文件检查、源码包和 wheel 构建及 `git diff --check` 通过；扩展既有资源测试并补充清单迁移、未选数据集保留、跨数据集失败恢复和新旧清单默认评测选择的模拟验证。
+- 本机使用 `sync --only dataset --datasets casia`，在受限网络环境下将已下载的 10,000 行 CASIA 旧清单成功迁移并复用，确认新版记录仍为 8,000 训练行与 2,000 测试行、状态为 `ready`；检查 wheel 包含新增模块。未重复下载完整数据集或运行真实模型评测；README、AGENTS 与用户的 `.DS_Store` 修改未纳入本次变更。
+
 ### 同步远端并验收 CASIA 默认子集
 
 - 获取远端 `main` 至 `f5ae78c`，将 CASIA 功能分支的三个提交重放到最新主线；解决 `pyproject.toml` 依赖列表冲突，保留主线配置和 CASIA 所需的 `pillow`、`pyarrow` 基础依赖。未推送远端。

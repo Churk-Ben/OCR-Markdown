@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -9,7 +10,16 @@ from unittest.mock import Mock
 import pytest
 
 from ocrmd.cli import main
-from ocrmd_bootstrap import InitError, InitOptions, bootstrap, initialize
+from ocrmd_bootstrap import InitError, InitOptions, bootstrap, config, initialize
+from ocrmd_bootstrap import manifest as manifests
+
+
+def resource_record(workspace, resource):
+    manifest = manifests.load_manifest(workspace)
+    if resource in {"dataset", "casia"}:
+        return manifests.dataset_record(manifest, "omnidocbench" if resource == "dataset" else resource)
+    return manifest[resource]
+
 
 MODEL_SHA = "a" * 40
 CASIA_SHA = "c" * 40
@@ -76,23 +86,23 @@ def test_dry_run_creates_nothing(tmp_path, monkeypatch):
 @pytest.mark.parametrize("resource", ["model", "dataset"])
 def test_snapshot_is_pinned_and_second_run_is_offline(tmp_path, model_service, resource):
     api, download, _ = model_service
-    options = InitOptions(workspace=tmp_path, only=resource, endpoint="https://hf-mirror.com")
+    options = InitOptions(
+        workspace=tmp_path, only=resource, datasets=("omnidocbench",), endpoint="https://hf-mirror.com"
+    )
     initialize(options)
-    record = json.loads((tmp_path / "init.json").read_text())[resource]
+    record = resource_record(tmp_path, resource)
     assert record["status"] == "ready"
     assert record["resolved_revision"] == MODEL_SHA
     assert download.call_args.kwargs["revision"] == MODEL_SHA
     assert download.call_args.kwargs["endpoint"] == "https://hf-mirror.com"
     assert download.call_args.kwargs["repo_type"] == resource
     assert download.call_args.kwargs["repo_id"] == (
-        bootstrap.DEFAULT_MODEL if resource == "model" else bootstrap.DEFAULT_DATASET
+        config.DEFAULT_MODEL if resource == "model" else config.DEFAULT_DATASET
     )
     initialize(options)
     get_info = api.model_info if resource == "model" else api.dataset_info
     assert get_info.call_count == 1
-    assert get_info.call_args.kwargs["revision"] == (
-        "main" if resource == "model" else bootstrap.DEFAULT_DATASET_REVISION
-    )
+    assert get_info.call_args.kwargs["revision"] == ("main" if resource == "model" else config.DEFAULT_DATASET_REVISION)
     assert download.call_count == 1
 
 
@@ -101,25 +111,25 @@ def test_failed_download_retries_same_commit(tmp_path, model_service, resource):
     api, download, _ = model_service
     successful_download = download.side_effect
     download.side_effect = RuntimeError("网络中断")
-    options = InitOptions(workspace=tmp_path, only=resource, dataset_revision="main")
+    options = InitOptions(workspace=tmp_path, only=resource, datasets=("omnidocbench",), dataset_revision="main")
     with pytest.raises(InitError):
         initialize(options)
-    record = json.loads((tmp_path / "init.json").read_text())[resource]
+    record = resource_record(tmp_path, resource)
     assert record["status"] == "downloading"
     download.side_effect = successful_download
     api.model_info.side_effect = AssertionError("不应重新解析 main")
     api.dataset_info.side_effect = AssertionError("不应重新解析 main")
     initialize(options)
     assert download.call_args.kwargs["revision"] == MODEL_SHA
-    assert json.loads((tmp_path / "init.json").read_text())[resource]["status"] == "ready"
+    assert resource_record(tmp_path, resource)["status"] == "ready"
 
 
 @pytest.mark.parametrize("resource", ["model", "dataset"])
 def test_corrupt_file_is_force_downloaded(tmp_path, model_service, resource):
     _, download, single = model_service
-    options = InitOptions(workspace=tmp_path, only=resource)
+    options = InitOptions(workspace=tmp_path, only=resource, datasets=("omnidocbench",))
     initialize(options)
-    record = json.loads((tmp_path / "init.json").read_text())[resource]
+    record = resource_record(tmp_path, resource)
     directory = tmp_path / record["local_path"]
     (directory / "model.safetensors").write_bytes(b"truncated")
     download.side_effect = lambda **kwargs: str(kwargs["local_dir"])
@@ -137,8 +147,8 @@ def test_failed_repair_never_marks_ready(tmp_path, model_service, resource):
     download.side_effect = lambda **kwargs: str(kwargs["local_dir"])
     single.side_effect = lambda **kwargs: None
     with pytest.raises(InitError):
-        initialize(InitOptions(workspace=tmp_path, only=resource))
-    assert json.loads((tmp_path / "init.json").read_text())[resource]["status"] == "downloading"
+        initialize(InitOptions(workspace=tmp_path, only=resource, datasets=("omnidocbench",)))
+    assert resource_record(tmp_path, resource)["status"] == "downloading"
 
 
 @pytest.mark.parametrize("resource", ["model", "dataset"])
@@ -146,7 +156,7 @@ def test_snapshot_inventory_rejects_parent_traversal(tmp_path, model_service, re
     api, download, _ = model_service
     api.model_info.return_value.siblings = [SimpleNamespace(rfilename="../escape", size=3)]
     with pytest.raises(InitError):
-        initialize(InitOptions(workspace=tmp_path, only=resource))
+        initialize(InitOptions(workspace=tmp_path, only=resource, datasets=("omnidocbench",)))
     download.assert_not_called()
 
 
@@ -222,14 +232,15 @@ def test_all_resources_resume_after_dataset_failure(source_repo, model_service):
     download.side_effect = fail_dataset
     arguments = ["sync", "--workspace", str(options.workspace), "--olmocr-revision", options.olmocr_revision]
     assert main(arguments) == 1
-    manifest = bootstrap.load_manifest(options.workspace)
+    manifest = manifests.load_manifest(options.workspace)
     assert manifest["source"]["status"] == manifest["model"]["status"] == "ready"
-    assert manifest["dataset"]["status"] == "downloading"
+    assert manifests.dataset_record(manifest, "omnidocbench")["status"] == "downloading"
     download.side_effect = successful_download
     assert main(arguments) == 0
     assert len(clones) == 1
     assert [call.kwargs["repo_type"] for call in download.call_args_list] == ["model", "dataset", "dataset"]
-    assert bootstrap.load_manifest(options.workspace)["dataset"]["status"] == "ready"
+    assert resource_record(options.workspace, "dataset")["status"] == "ready"
+    assert resource_record(options.workspace, "casia")["status"] == "ready"
 
 
 def test_casia_subset_resume_and_full(tmp_path, monkeypatch):
@@ -240,10 +251,10 @@ def test_casia_subset_resume_and_full(tmp_path, monkeypatch):
 
     options = InitOptions(workspace=tmp_path, only="casia", casia_train_limit=2, casia_test_limit=1)
     initialize(options)
-    directory = tmp_path / "datasets" / bootstrap.CASIA_REPO_ID / CASIA_SHA
+    directory = tmp_path / "datasets" / config.CASIA_REPO_ID / CASIA_SHA
     assert len(list((directory / "images" / "train").glob("*.png"))) == 2
     assert len(list((directory / "images" / "test").glob("*.png"))) == 1
-    record = json.loads((tmp_path / "init.json").read_text())["casia"]
+    record = resource_record(tmp_path, "casia")
     assert record["counts"] == {"train": 2, "test": 1}
 
     initialize(options)
@@ -253,6 +264,66 @@ def test_casia_subset_resume_and_full(tmp_path, monkeypatch):
     rows = (directory / "labels.tsv").read_text(encoding="utf-8").splitlines()
     assert len(rows) == 7
     assert len(set(rows)) == 7
-    record = json.loads((tmp_path / "init.json").read_text())["casia"]
+    record = resource_record(tmp_path, "casia")
     assert record["mode"] == "full"
     assert record["counts"] == {"train": 4, "test": 2}
+
+
+def test_dataset_list_migrates_legacy_and_preserves_unselected(tmp_path, model_service):
+    api, download, _ = model_service
+    legacy_model = {"status": "ready", "local_path": "models/saved"}
+    legacy_casia = {
+        "repo_id": config.CASIA_REPO_ID,
+        "requested_revision": config.CASIA_REVISION,
+        "resolved_revision": CASIA_SHA,
+        "status": "ready",
+        "mode": "subset",
+        "counts": {"train": 8000, "test": 2000},
+        "local_path": f"datasets/{config.CASIA_REPO_ID}/{CASIA_SHA}",
+    }
+    legacy_omni = {
+        "repo_id": config.DEFAULT_DATASET,
+        "requested_revision": config.DEFAULT_DATASET_REVISION,
+        "resolved_revision": MODEL_SHA,
+        "status": "downloading",
+        "files": [{"path": "model.safetensors", "size": 7}],
+    }
+    path = tmp_path / "init.json"
+    legacy = {"schema_version": 1, "model": legacy_model, "dataset": legacy_omni, "casia": legacy_casia}
+    path.write_text(json.dumps(legacy))
+    loaded = manifests.load_manifest(tmp_path)
+    assert loaded["schema_version"] == 2
+    assert loaded["model"] == legacy_model
+    assert manifests.dataset_record(loaded, "casia") == {**legacy_casia, "name": "casia"}
+    assert json.loads(path.read_text()) == legacy
+    api.dataset_info.side_effect = AssertionError("已有版本不应重新解析")
+    arguments = ["sync", "--workspace", str(tmp_path), "--only", "dataset", "--datasets"]
+    assert main([*arguments, "omnidocbench"]) == 0
+    download.assert_called_once()
+    assert resource_record(tmp_path, "casia") == {**legacy_casia, "name": "casia"}
+    assert main([*arguments, "casia", "omnidocbench", "casia"]) == 0
+    assert download.call_count == 1
+    saved = json.loads(path.read_text())
+    assert saved["schema_version"] == 2
+    assert "dataset" not in saved and "casia" not in saved
+    assert [record["name"] for record in saved["datasets"]] == ["omnidocbench", "casia"]
+
+
+def test_dataset_failure_preserves_other_dataset_and_resumes(tmp_path, model_service, monkeypatch):
+    _, download, _ = model_service
+    options = InitOptions(workspace=tmp_path, only="dataset", casia_train_limit=2, casia_test_limit=1)
+
+    def interrupted_rows(revision, split, endpoint):
+        yield FakeImage(), f"{split}-0"
+        raise RuntimeError("导出中断")
+
+    monkeypatch.setattr(bootstrap, "_casia_rows", interrupted_rows)
+    with pytest.raises(InitError):
+        initialize(options)
+    assert resource_record(tmp_path, "dataset")["status"] == "ready"
+    assert resource_record(tmp_path, "casia")["status"] == "downloading"
+    monkeypatch.setattr(bootstrap, "_casia_rows", fake_casia_rows)
+    initialize(replace(options, datasets=("casia",)))
+    assert download.call_count == 1
+    assert resource_record(tmp_path, "casia")["counts"] == {"train": 2, "test": 1}
+    assert resource_record(tmp_path, "dataset")["status"] == "ready"

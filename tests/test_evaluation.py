@@ -107,3 +107,47 @@ def test_sequence_metrics_preserve_insertions_and_markup():
     assert score("甲", "甲乙丙")["sequence_cer"] == 2
     assert score("甲", "")["normalized_edit_distance"] == 1
     assert score("标题", "# 标题")["exact_match"] is False
+
+
+@pytest.mark.parametrize("schema_version", [1, 2])
+def test_benchmark_selects_omnidocbench_from_manifest(benchmark_options, monkeypatch, schema_version):
+    from ocrmd.cli import main
+    from ocrmd.commands import benchmark
+
+    workspace = benchmark_options.output.parent
+    omni = {"status": "ready", "local_path": benchmark_options.dataset.name}
+    casia = {"status": "ready", "local_path": "casia-lines"}
+    manifest = (
+        {"schema_version": 1, "dataset": omni, "casia": casia}
+        if schema_version == 1
+        else {"schema_version": 2, "datasets": [{**casia, "name": "casia"}, {**omni, "name": "omnidocbench"}]}
+    )
+    (workspace / "init.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(benchmark, "select_model", lambda *args, **kwargs: benchmark_options.model)
+
+    def fake_evaluate(options):
+        assert options.dataset == benchmark_options.dataset
+        return {
+            "summary": {
+                "sequence_cer": 0,
+                "mean_normalized_edit_distance": 0,
+                "completion_rate": 1,
+                "complete": 1,
+                "samples": 1,
+            }
+        }
+
+    monkeypatch.setattr(benchmark, "evaluate", fake_evaluate)
+    assert (
+        main(
+            [
+                "benchmark",
+                "--baseline",
+                "--workspace",
+                str(workspace),
+                "--prompt",
+                str(benchmark_options.prompt_path),
+            ]
+        )
+        == 0
+    )

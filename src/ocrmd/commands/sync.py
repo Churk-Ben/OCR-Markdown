@@ -10,6 +10,7 @@ from ocrmd_bootstrap import (
     CASIA_TEST_LIMIT,
     CASIA_TRAIN_LIMIT,
     DEFAULT_DATASET_REVISION,
+    DEFAULT_DATASETS,
     DEFAULT_MODEL,
     DEFAULT_OLMOCR_COMMIT,
     InitError,
@@ -30,6 +31,7 @@ def run(args: argparse.Namespace) -> int:
         max_workers=args.max_workers,
         dry_run=args.dry_run,
         dataset_revision=args.dataset_revision,
+        datasets=tuple(args.datasets),
         casia_full=args.casia_full,
         casia_train_limit=args.casia_train_limit,
         casia_test_limit=args.casia_test_limit,
@@ -59,7 +61,16 @@ SYNC_COMMAND = Command(
             {
                 "choices": ("all", "model", "source", "dataset", "casia"),
                 "default": "all",
-                "help": "选择资源（默认：all）",
+                "help": "选择资源类别；dataset 包含所选数据集，casia 为兼容别名（默认：all）",
+            },
+        ),
+        Argument(
+            ("--datasets",),
+            {
+                "nargs": "+",
+                "choices": DEFAULT_DATASETS,
+                "default": DEFAULT_DATASETS,
+                "help": "要同步的数据集列表（默认：omnidocbench casia）；配合 --only dataset 使用",
             },
         ),
         Argument(("--model-id",), {"default": DEFAULT_MODEL, "help": "Hugging Face 模型仓库"}),
