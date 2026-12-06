@@ -5,10 +5,7 @@ description = "手写笔记识别与 Markdown 重建工具"
 readme = "README.md"
 authors = [{ name = "Churk-Ben", email = "churk_ben@163.com" }]
 requires-python = ">=3.12"
-dependencies = [
-    "filelock>=3.16,<4",
-    "huggingface-hub>=0.34,<2",
-]
+dependencies = ["filelock>=3.16,<4", "huggingface-hub>=0.34,<2"]
 
 [project.optional-dependencies]
 inference = [
@@ -26,13 +23,15 @@ requires = ["uv_build>=0.12.1,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = ["ocrmd", "ocrmd_inference", "ocrmd_bootstrap", "ocrmd_evaluation"]
+module-name = [
+    "ocrmd",
+    "ocrmd_inference",
+    "ocrmd_bootstrap",
+    "ocrmd_evaluation",
+]
 
 [dependency-groups]
-dev = [
-    "pytest>=8,<10",
-    "ruff>=0.9,<1",
-]
+dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
 
 [tool.ruff]
 line-length = 120
