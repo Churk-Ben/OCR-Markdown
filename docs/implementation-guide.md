@@ -2,7 +2,7 @@
 
 本文面向 OCR-Markdown 课设的后续设计、实现和实验。项目目标是复用 olmOCR 的训练与推理基础设施，对 OvisOCR3 进行手写笔记领域微调，提高内容识别和结构重建质量。
 
-本文是实施指导，不代表所有规划功能已经完成。当前已实现资源初始化 `ocrmd init`、可选择本地模型与任务的单页推理 `ocrmd infer`，以及批量序列评测 `ocrmd benchmark`；支持结果保存、状态记录和同协议报告比较。尚未完成训练、LoRA adapter 直接加载、官方 OmniDocBench 评分或正式效果评测。
+本文是实施指导，不代表所有规划功能已经完成。当前已实现资源同步 `ocrmd sync`、可选择本地模型与任务的单页推理 `ocrmd infer`，以及批量序列评测 `ocrmd benchmark`；支持结果保存、状态记录和同协议报告比较。尚未完成训练、LoRA adapter 直接加载、官方 OmniDocBench 评分或正式效果评测。
 
 ## 1. 要求、建议与证据范围
 
@@ -343,32 +343,32 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 这些条件不影响先整理规则和准备样例，但正式训练配置、性能预算及最终验收阈值应在条件明确后确定。
 
-## 13. 资源初始化（已实现）
+## 13. 资源同步（已实现）
 
 ### 13.1 使用方式
 
-在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源初始化逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/init.py` 仅负责参数转换与错误处理。
+在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源初始化逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/sync.py` 仅负责参数转换与错误处理。
 
 ```bash
 # 安装锁定的项目与开发依赖
 uv sync --locked
 
 # 查看计划，不联网也不写入目录
-uv run ocrmd init --dry-run
+uv run ocrmd sync --dry-run
 
 # 准备 OvisOCR3、锁定提交的 olmOCR 源码和完整 OmniDocBench 数据集
-uv run ocrmd init
+uv run ocrmd sync
 
 # 使用镜像准备模型与数据集，源码仍从 GitHub 获取
-uv run ocrmd init --endpoint https://hf-mirror.com
+uv run ocrmd sync --endpoint https://hf-mirror.com
 
 # 分别准备资源
-uv run ocrmd init --only source
-uv run ocrmd init --only model --endpoint https://hf-mirror.com
-uv run ocrmd init --only dataset --endpoint https://hf-mirror.com
+uv run ocrmd sync --only source
+uv run ocrmd sync --only model --endpoint https://hf-mirror.com
+uv run ocrmd sync --only dataset --endpoint https://hf-mirror.com
 ```
 
-`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd init`。`python -m ocrmd` 提供相同命令入口。
+`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd sync`。`python -m ocrmd` 提供相同命令入口。
 
 | 参数 | 用途 |
 | --- | --- |
@@ -410,15 +410,15 @@ OmniDocBench 下载完整官方快照，保留 `images/`、`OmniDocBench.json`�
 
 ### 13.3 重复执行与失败恢复
 
-- 同一工作目录使用文件锁，避免两个初始化进程同时写入状态。
+- 同一工作目录使用文件锁，避免两个资源同步进程同时写入状态。
 - 就绪模型与数据集通过文件存在性和大小检查后直接复用，不重新访问远端；这不是内容哈希校验。
 - 未完成模型或数据集下载保持 `downloading` 状态，重跑时使用已解析提交和 Hub 的下载缓存继续。
 - 检测到缺失或大小不符的文件时重新获取；全部文件通过检查后才标记 `ready`。
 - 源码在临时目录完成检出与验证后再放入正式目录，失败不会留下半成品正式目录。
 - 三项资源分别保存状态。后续资源下载失败不撤销已完成的资源准备，修复网络后重跑即可。
-- `init` 只保证资源准备，不验证模型架构能否被训练或推理后端加载。
+- `sync` 只保证资源准备，不验证模型架构能否被训练或推理后端加载。它按所选版本补齐或复用资源，不自动更新到远端最新版本。
 
-正常完成返回 0，初始化错误返回 1，命令行参数解析错误返回 2，用户中断返回 130。具体错误会写入标准错误输出，资源路径和执行进度写入标准输出。
+正常完成返回 0，资源同步错误返回 1，命令行参数解析错误返回 2，用户中断返回 130。具体错误会写入标准错误输出，资源路径和执行进度写入标准输出。
 
 ### 13.4 开发检查
 
@@ -440,7 +440,7 @@ uv build
 | 位置 | 职责 |
 | --- | --- |
 | `src/ocrmd/command.py` | `Argument` 参数声明、`Command` 命令或命令组及递归注册 |
-| `src/ocrmd/commands/init.py` | 初始化参数、`InitOptions` 转换与初始化错误处理 |
+| `src/ocrmd/commands/sync.py` | 初始化参数、`InitOptions` 转换与初始化错误处理 |
 | `src/ocrmd/commands/__init__.py` | 通过 `COMMANDS` 元组显式组合内置命令 |
 | `src/ocrmd/cli.py` | 全局参数、解析器构造和所选命令的分发 |
 
@@ -455,7 +455,7 @@ uv build
 3. 将对象加入 `COMMANDS`；需要分组时将多个命令放入父命令的 `subcommands`。
 4. 在处理函数中转换业务配置并处理该模块的异常，顶层入口直接返回处理函数的退出码。
 
-当前注册 `init`、`infer` 与 `benchmark`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
+当前注册 `sync`、`infer` 与 `benchmark`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
 
 ## 15. 单张图片推理（已实现）
 
@@ -500,7 +500,7 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 
 处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。默认使用官方 `document_markdown` 提示词，也可选择其他任务；使用非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径尚未经过本机实测；MPS 路径已在本机实测。
 
-模型和 processor 只从本地加载，禁用远端自定义代码。默认资源须先运行 `init`；指定自包含的完整模型目录时不要求初始化清单。checkpoint 须包含 config、权重及 Transformers 所需的 tokenizer/processor；缺少 prompts 目录时复用初始化原始 OvisOCR3 的任务提示词。尚不直接支持 LoRA adapter，请先合并并导出完整模型；不接入 vLLM、PDF、并发队列或训练。
+模型和 processor 只从本地加载，禁用远端自定义代码。默认资源须先运行 `sync`；指定自包含的完整模型目录时不要求初始化清单。checkpoint 须包含 config、权重及 Transformers 所需的 tokenizer/processor；缺少 prompts 目录时复用初始化原始 OvisOCR3 的任务提示词。尚不直接支持 LoRA adapter，请先合并并导出完整模型；不接入 vLLM、PDF、并发队列或训练。
 
 显式本地模型按权重、根目录 JSON 配置和 Jinja 模板计算 SHA-256 指纹，用于区分同一路径下不同 checkpoint；大模型首次选择需读取权重计算哈希。初始化模型沿用已解析的仓库 revision。
 

@@ -2,6 +2,13 @@
 
 ## 2026-12-06
 
+### 将资源命令更名为 sync
+
+- 将 `ocrmd init` 更名为 `ocrmd sync`，命令模块更名为 `commands/sync.py`，注册常量改为 `SYNC_COMMAND`；不保留旧 CLI 别名。
+- 同步模型与数据集未就绪时的操作提示、资源同步状态文案和[实施指导](../implementation-guide.md)；下载参数、版本锁定、缓存复用及退出码保持不变。`sync` 按选定版本准备资源，不自动追踪远端最新版本。
+- 保留现有 `init.json`、`.init.lock` 及 bootstrap 库接口，已有资源不需要迁移。历史日志保留当时命令名；README 的命令示例更新单独请求确认。
+- 验收：15 项既有资源与 CLI 测试、Ruff 检查及格式检查通过；顶层帮助、`sync --help`、`sync --dry-run` 和旧命令拒绝检查通过，源码包/wheel 构建与模块清单检查通过。纯改名未新增测试、未重新下载资源或运行推理。
+
 ### 统一模型推理入口与批量基线评测
 
 - `infer` 新增 `--model` 选择完整本地 checkpoint，默认使用初始化模型；将原 `baseline` 的七种任务迁入 `--task`，默认仍为文档转 Markdown，`-o` 统一表示新结果目录。移除旧命令及重复识别管线，共用 EXIF 校正、白底 RGB、像素预算和运行记录，保留 CPU/CUDA/MPS 设备行为。

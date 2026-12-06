@@ -26,7 +26,7 @@ def run(args: argparse.Namespace) -> int:
         if dataset is None:
             record = load_manifest(workspace).get("dataset", {})
             if record.get("status") != "ready":
-                raise EvaluationError("数据集尚未就绪，请执行 ocrmd init --only dataset 或指定 --dataset")
+                raise EvaluationError("数据集尚未就绪，请执行 ocrmd sync --only dataset 或指定 --dataset")
             dataset = (workspace / record["local_path"]).resolve()
             dataset.relative_to(workspace)
         prompt = args.prompt

@@ -53,7 +53,7 @@ def test_dry_run_creates_nothing(tmp_path, monkeypatch):
     workspace = tmp_path / "resources"
     monkeypatch.setattr(bootstrap, "HfApi", Mock(side_effect=AssertionError("禁止联网")))
     monkeypatch.setattr(bootstrap, "run_command", Mock(side_effect=AssertionError("禁止执行命令")))
-    assert main(["init", "--workspace", str(workspace), "--dry-run"]) == 0
+    assert main(["sync", "--workspace", str(workspace), "--dry-run"]) == 0
     assert not workspace.exists()
 
 
@@ -204,7 +204,7 @@ def test_all_resources_resume_after_dataset_failure(source_repo, model_service):
         return successful_download(**kwargs)
 
     download.side_effect = fail_dataset
-    arguments = ["init", "--workspace", str(options.workspace), "--olmocr-revision", options.olmocr_revision]
+    arguments = ["sync", "--workspace", str(options.workspace), "--olmocr-revision", options.olmocr_revision]
     assert main(arguments) == 1
     manifest = bootstrap.load_manifest(options.workspace)
     assert manifest["source"]["status"] == manifest["model"]["status"] == "ready"

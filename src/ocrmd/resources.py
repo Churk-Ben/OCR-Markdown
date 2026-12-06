@@ -11,12 +11,12 @@ def model_from_workspace(workspace: Path, *, baseline: bool = False) -> ModelSpe
     """读取已就绪的模型快照；基线仅接受项目原始模型仓库。"""
     model = load_manifest(workspace).get("model", {})
     if model.get("status") != "ready":
-        raise InferenceError("模型尚未就绪，请先执行 ocrmd init --only model")
+        raise InferenceError("模型尚未就绪，请先执行 ocrmd sync --only model")
     try:
         directory = (workspace / model["local_path"]).resolve()
         directory.relative_to(workspace)
         if not check_model_files(directory, model["files"]):
-            raise InferenceError("模型文件缺失或大小不符，请重新执行 ocrmd init --only model")
+            raise InferenceError("模型文件缺失或大小不符，请重新执行 ocrmd sync --only model")
         if baseline and model["repo_id"] != DEFAULT_MODEL:
             raise InferenceError(f"基线必须使用初始化的 {DEFAULT_MODEL}")
         return ModelSpec(directory, model["repo_id"], model["resolved_revision"])

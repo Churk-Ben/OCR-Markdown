@@ -131,7 +131,7 @@ def prepare_source(options: InitOptions, workspace: Path, manifest: dict[str, An
         print(f"复用 olmOCR 源码：{directory}", flush=True)
     else:
         if shutil.which("gh") is None or shutil.which("git") is None:
-            raise InitError("源码初始化需要 gh 和 git；请安装后重试，或使用 --only model")
+            raise InitError("源码同步需要 gh 和 git；请安装后重试，或使用 --only model")
         directory.parent.mkdir(parents=True, exist_ok=True)
         print(f"获取 olmOCR 源码：{revision}", flush=True)
         with tempfile.TemporaryDirectory(prefix=".clone-", dir=directory.parent) as temporary:
@@ -291,5 +291,5 @@ def initialize(options: InitOptions) -> None:
             if options.only in {"all", "dataset"}:
                 prepare_dataset(options, workspace, manifest)
     except Timeout as exc:
-        raise InitError(f"另一个初始化进程正在使用 {workspace}") from exc
-    print(f"初始化完成。资源记录：{workspace / MANIFEST_NAME}", flush=True)
+        raise InitError(f"另一个资源同步进程正在使用 {workspace}") from exc
+    print(f"资源同步完成。资源记录：{workspace / MANIFEST_NAME}", flush=True)
