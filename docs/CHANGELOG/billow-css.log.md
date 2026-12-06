@@ -2,6 +2,13 @@
 
 ## 2026-12-06
 
+### CASIA 手写行图同步
+
+- 在 `ocrmd_bootstrap` 登记 `Teklia/CASIA-HWDB2-line`（固定提交 `2974a15ceab0657047a28d2a71b76bd7544d4663`），`ocrmd sync` 增加 `--only casia`、`--casia-full`、`--casia-train-limit`（默认 8000）与 `--casia-test-limit`（默认 2000）。
+- 通过 `HfFileSystem` + `pyarrow` 只读取所需 row group，导出 `images/{split}/NNNNNN.png`、`labels.tsv` 与 `meta.json`；`init.json` 的 `casia` 记录保存版本、模式与计数，按行号断点续跑，`--casia-full` 补齐完整 split。
+- 基础依赖增加 `pyarrow` 与 `pillow`，不引入 `datasets` 或 pandas。
+- 验收：28 项测试、Ruff 与格式检查通过；在 `/tmp` 实测 `--only casia --casia-train-limit 3 --casia-test-limit 2` 导出 3+2 张行图与标签后正常退出，未执行 1 万行正式同步。
+
 ### 基线识别命令
 
 - 新增 `ocrmd baseline`，按 `--task` 选择七个官方任务提示词之一，输出纯文本，支持 `-o` 保存为 UTF-8 文件。

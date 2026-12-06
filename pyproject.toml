@@ -5,11 +5,15 @@ description = "手写笔记识别与 Markdown 重建工具"
 readme = "README.md"
 authors = [{ name = "Churk-Ben", email = "churk_ben@163.com" }]
 requires-python = ">=3.12"
-dependencies = ["filelock>=3.16,<4", "huggingface-hub>=0.34,<2"]
+dependencies = [
+    "filelock>=3.16,<4",
+    "huggingface-hub>=0.34,<2",
+    "pillow>=12,<13",
+    "pyarrow>=17,<27",
+]
 
 [project.optional-dependencies]
 inference = [
-    "pillow>=12,<13",
     "torch==2.11.0",
     "torchvision==0.26.0",
     "transformers==5.10.1",

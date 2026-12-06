@@ -12,6 +12,21 @@ from ocrmd.cli import main
 from ocrmd_bootstrap import InitError, InitOptions, bootstrap, initialize
 
 MODEL_SHA = "a" * 40
+CASIA_SHA = "c" * 40
+
+
+class FakeImage:
+    """以固定字节模拟 PIL 图片的保存行为。"""
+
+    def save(self, path: Path) -> None:
+        Path(path).write_bytes(b"image")
+
+
+def fake_casia_rows(revision: str, split: str, endpoint: str):
+    """按 split 返回固定行，不访问网络。"""
+    total = 4 if split == "train" else 2
+    for index in range(total):
+        yield FakeImage(), f"{split}-{index}"
 
 
 @pytest.fixture
@@ -46,6 +61,7 @@ def model_service(monkeypatch):
 
     single = Mock(side_effect=repair)
     monkeypatch.setattr(bootstrap, "hf_hub_download", single)
+    monkeypatch.setattr(bootstrap, "_casia_rows", fake_casia_rows)
     return api, snapshot, single
 
 
@@ -214,3 +230,29 @@ def test_all_resources_resume_after_dataset_failure(source_repo, model_service):
     assert len(clones) == 1
     assert [call.kwargs["repo_type"] for call in download.call_args_list] == ["model", "dataset", "dataset"]
     assert bootstrap.load_manifest(options.workspace)["dataset"]["status"] == "ready"
+
+
+def test_casia_subset_resume_and_full(tmp_path, monkeypatch):
+    api = Mock()
+    api.dataset_info.return_value = SimpleNamespace(sha=CASIA_SHA)
+    monkeypatch.setattr(bootstrap, "HfApi", Mock(return_value=api))
+    monkeypatch.setattr(bootstrap, "_casia_rows", fake_casia_rows)
+
+    options = InitOptions(workspace=tmp_path, only="casia", casia_train_limit=2, casia_test_limit=1)
+    initialize(options)
+    directory = tmp_path / "datasets" / bootstrap.CASIA_REPO_ID / CASIA_SHA
+    assert len(list((directory / "images" / "train").glob("*.png"))) == 2
+    assert len(list((directory / "images" / "test").glob("*.png"))) == 1
+    record = json.loads((tmp_path / "init.json").read_text())["casia"]
+    assert record["counts"] == {"train": 2, "test": 1}
+
+    initialize(options)
+    assert api.dataset_info.call_count == 1
+
+    initialize(InitOptions(workspace=tmp_path, only="casia", casia_full=True))
+    rows = (directory / "labels.tsv").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 7
+    assert len(set(rows)) == 7
+    record = json.loads((tmp_path / "init.json").read_text())["casia"]
+    assert record["mode"] == "full"
+    assert record["counts"] == {"train": 4, "test": 2}

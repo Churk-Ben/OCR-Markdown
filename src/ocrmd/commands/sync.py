@@ -7,6 +7,8 @@ from pathlib import Path
 
 from ocrmd.command import Argument, Command, positive_int
 from ocrmd_bootstrap import (
+    CASIA_TEST_LIMIT,
+    CASIA_TRAIN_LIMIT,
     DEFAULT_DATASET_REVISION,
     DEFAULT_MODEL,
     DEFAULT_OLMOCR_COMMIT,
@@ -28,6 +30,9 @@ def run(args: argparse.Namespace) -> int:
         max_workers=args.max_workers,
         dry_run=args.dry_run,
         dataset_revision=args.dataset_revision,
+        casia_full=args.casia_full,
+        casia_train_limit=args.casia_train_limit,
+        casia_test_limit=args.casia_test_limit,
     )
     try:
         initialize(options)
@@ -42,7 +47,7 @@ def run(args: argparse.Namespace) -> int:
 
 SYNC_COMMAND = Command(
     name="sync",
-    help="同步基座模型、OmniDocBench 数据集和 olmOCR 源码，复用已就绪资源",
+    help="同步基座模型、OmniDocBench 与 CASIA 手写数据集、olmOCR 源码，复用已就绪资源",
     handler=run,
     arguments=(
         Argument(
@@ -51,7 +56,11 @@ SYNC_COMMAND = Command(
         ),
         Argument(
             ("--only",),
-            {"choices": ("all", "model", "source", "dataset"), "default": "all", "help": "选择资源（默认：all）"},
+            {
+                "choices": ("all", "model", "source", "dataset", "casia"),
+                "default": "all",
+                "help": "选择资源（默认：all）",
+            },
         ),
         Argument(("--model-id",), {"default": DEFAULT_MODEL, "help": "Hugging Face 模型仓库"}),
         Argument(
@@ -74,6 +83,18 @@ SYNC_COMMAND = Command(
         Argument(
             ("--max-workers",),
             {"type": positive_int, "default": 4, "help": "模型与数据集并发下载文件数（默认：4）"},
+        ),
+        Argument(
+            ("--casia-train-limit",),
+            {"type": positive_int, "default": CASIA_TRAIN_LIMIT, "help": "CASIA 训练 split 导出行数（默认：8000）"},
+        ),
+        Argument(
+            ("--casia-test-limit",),
+            {"type": positive_int, "default": CASIA_TEST_LIMIT, "help": "CASIA 测试 split 导出行数（默认：2000）"},
+        ),
+        Argument(
+            ("--casia-full",),
+            {"action": "store_true", "help": "导出 CASIA 完整 split；可对已有子集补齐"},
         ),
         Argument(("--dry-run",), {"action": "store_true", "help": "仅显示计划，不联网、不创建目录"}),
     ),
