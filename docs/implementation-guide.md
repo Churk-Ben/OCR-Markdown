@@ -347,105 +347,23 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 ### 13.1 使用方式
 
-`ocrmd sync` 从资源目录中选择模型、数据集及上游源码。无选择参数时进入终端交互：展示名称、用途、体积提示和本地锁记录，输入序号或名称多选，确认计划后执行；默认不选择任何资源，回车、EOF 或拒绝确认均不写文件。状态展示不代表文件已经校验，实际校验发生在同步阶段。
+`sync` 从资源目录交互选择或按显式名称同步资源，不再默认下载全部。安装、命令示例、参数及自动化调用见[命令行手册](cli.md#2-sync选择与同步资源)。
 
-同步业务位于 [ocrmd_bootstrap](../src/ocrmd_bootstrap/)，CLI 仅适配参数。基础依赖即可使用同步功能，不需要安装 PyTorch；GitHub 源码使用 `gh` 与 `git`，其他 HTTPS Git 来源使用 `git`。不会执行下载仓库中的代码。
+同步业务位于并列包 `ocrmd_bootstrap`，不依赖 CLI 或推理 extra；主包只负责参数适配。资源同步不执行下载仓库中的代码。
 
-```bash
-uv sync --locked
-uv run --no-sync ocrmd sync                              # 交互选择，不默认下载全部
-uv run --no-sync ocrmd sync --list                       # 查看目录和锁记录，不联网
-uv run --no-sync ocrmd sync --resources ovisocr3 omnidocbench
-uv run --no-sync ocrmd sync --resources casia             # 默认行数上限
-uv run --no-sync ocrmd sync --resources casia --full      # 补齐完整 split
-uv run --no-sync ocrmd sync --all                        # 明确下载全部登记资源
-uv run --no-sync ocrmd sync --catalog resources.local.toml --resources notes
-uv run --no-sync ocrmd sync --resources casia --limit casia:train=100 --limit casia:test=20
-uv run --no-sync ocrmd sync --resources omnidocbench --dry-run
-uv run --no-sync ocrmd sync --migrate-lock               # 仅迁移旧清单，无资源下载
-```
+### 13.2 配置与职责
 
-已有 CUDA/CPU 专用环境使用 `--no-sync`，避免重新安装项目默认推理依赖。模块入口 `python -m ocrmd` 提供相同功能。
+同类资源通过 [resources.toml](../src/ocrmd_bootstrap/resources.toml) 登记，或使用 `--catalog` 扩展；支持 Hub 完整/筛选快照、HTTPS Git 固定提交及通用 parquet 行图导出。资源名称是稳定的锁记录键，不等同于推理和评测的业务角色。配置字段和示例见[资源登记](cli.md#21-登记自定义资源)。
 
-| 参数 | 用途 |
-| --- | --- |
-| `--catalog PATH` | 加载 TOML 扩展目录；同名条目完整替换内置条目，不隐式合并字段 |
-| `--resources NAME ...` | 按名称选择资源，适合脚本；显式选择直接执行，不再弹出确认 |
-| `--all` | 明确同步当前目录全部资源，包括自定义登记项 |
-| `--interactive / -i` | 在所有或显式指定的候选资源中交互选择 |
-| `--yes / -y` | 跳过交互选择后的执行确认，不自动全选；不使无选择的非终端调用开始下载 |
-| `--list` | 列出目录、体积提示及本地锁记录，不联网或迁移 |
-| `--workspace PATH` | 资源目录，默认当前执行目录下的 `.ocrmd` |
-| `--revision NAME=REV` | 覆盖所选资源版本，可重复；Git 来源要求完整 40 位小写 SHA |
-| `--limit NAME:SPLIT=N` | 覆盖行图 split 的导出上限，可重复；已有较大子集不缩减 |
-| `--full` | 对所选行图资源导出完整 split；已有完整数据保持完整模式 |
-| `--endpoint URL` | Hub 下载端点，默认 `HF_ENDPOINT` 或官方站点 |
-| `--max-workers N` | Hub 快照文件下载并发数，默认 4；不用于 parquet 行图导出 |
-| `--dry-run` | 预览所选计划，不联网或写盘；无选择时预览全部，不实际下载 |
-| `--migrate-lock` | 单独迁移清单，不下载、移动或验证资源文件 |
+`config.py` 读取和验证目录，`bootstrap.py` 分派下载策略，`lines.py` 负责行图格式和恢复，`manifest.py` 负责锁文件迁移，`interactive.py` 负责终端选择。库入口为 `load_catalog`、`ResourceSpec`、`InitOptions(resources=...)`、`initialize`，配置和依赖显式传入；仍共用原分发项目，无新增功能包或第三方依赖。
 
-非终端环境无资源选择时返回错误，不读取管道答案、不默认下载全部。旧的 `--only`、`--datasets`、模型/数据集 revision 和 CASIA 参数仍兼容，推荐迁移到具名资源参数；`--only dataset` 仍选择目录中的全部数据集。`--resources`、`--all`、`--only` 互斥，`--datasets` 可单独使用或配合 `--only dataset/all`。
+CASIA 是辅助行级文字识别数据，不提供整页 Markdown 结构监督。前缀子集用于流程验证，不直接构成正式实验抽样方案，当前 benchmark 不直接读取其 TSV。
 
-认证使用 Hub 登录状态或 `HF_TOKEN`，端点不接受嵌入凭据；锁文件不保存 token。体积提示来自资源目录，不是精确下载量或空间配额；未知大小不会显示为零。
+### 13.3 锁文件与恢复边界
 
-### 13.2 新增资源配置
+资源锁采用 `lock.json` v3，统一按资源 ID 登记。兼容只读加载 v1/v2 `init.json`，同步时在旧互斥锁 `.init.lock` 内原子升级并保留备份；不移动资源或改变已解析版本。默认推理按 `ovisocr3`、默认评测按 `omnidocbench` 读取，与资源登记顺序无关。
 
-内置目录为 [resources.toml](../src/ocrmd_bootstrap/resources.toml)，通过 `--catalog` 加载项目外的扩展目录也可登记资源。资源无最小体积限制；新增同类资源无需修改 CLI、清单结构或下载分派代码。以下为占位仓库示例，使用前替换来源：
-
-```toml
-schema_version = 1
-
-[[resources]]
-name = "notes"
-kind = "dataset"
-strategy = "hub"
-source = "your-org/handwritten-notes"
-revision = "main"
-description = "人工核验的页图与 Markdown 配对"
-size_hint = "待核对上游体积"
-allow_patterns = ["images/**", "labels.jsonl"]
-```
-
-| 下载方式 | 配置与边界 |
-| --- | --- |
-| `hub` | `kind = "model"` 或 `"dataset"`；`source` 为 Hub 仓库；省略 `allow_patterns` 下载完整快照，指定时只下载匹配文件；零匹配报错 |
-| `git` | `kind = "source"`；`source` 为无凭据的 HTTPS Git 地址；固定完整 SHA；不自动切换或覆盖脏工作区 |
-| `parquet_lines` | `kind = "dataset"`；`source` 为 Hub 仓库；`splits = { train = "data/train.parquet" }` 和 `limits = { train = 8000 }`；每个 split 对应一个 parquet 文件；默认列名为 `image`、`text`，可用 `image_column`、`text_column` 覆盖 |
-
-行图策略支持二进制图片列，或含 `bytes` 的图片结构列；文本列必须为字符串。不支持仅外部图片路径、任意压缩包或任意配置脚本，新的传输格式需增加明确的下载策略。CASIA 是该策略的一项内置配置，不再有专用下载分支。
-
-`name` 是稳定的锁记录键，修改名称会产生另一条记录；同名覆盖必须提供完整规格。推理仍以 `ovisocr3` 为默认模型，默认评测仍使用 `omnidocbench`；登记其他模型不会自动改变这两个业务角色，其他模型可通过推理的 `--model` 指定本地目录。CASIA 用于辅助行级文字识别，前缀子集不代表整页结构监督或正式实验抽样方案，当前 benchmark 不直接读取其 TSV。
-
-所有包仍属于同一个分发项目，无新增功能包或第三方依赖。`config.py` 读取和验证目录，`bootstrap.py` 分派 Hub/Git/行图策略，`lines.py` 负责行图格式和恢复，`manifest.py` 负责锁文件迁移，`interactive.py` 负责终端选择；可复用库入口为 `load_catalog`、`ResourceSpec`、`InitOptions(resources=...)`、`initialize`。
-
-### 13.3 锁文件、迁移与恢复
-
-```text
-.ocrmd/
-├── lock.json
-├── init.json.bak                       # 首次从旧清单迁移时保留
-├── .init.lock                         # 跨版本共用的进程互斥锁
-├── models/<Hub 仓库>/<解析提交>/
-├── datasets/<Hub 仓库>/<解析提交>/
-│   ├── images/<split>/*.png            # 行图策略产物
-│   ├── labels.tsv
-│   └── meta.json
-└── sources/<资源名>/<固定提交>/
-```
-
-`lock.json` 为 `schema_version: 3`，统一使用 `resources` 对象按资源名称登记来源、请求版本、解析 SHA、目录、策略、类别和状态。快照保存文件清单及筛选条件；行图保存导出配置、上限、计数和已知实际 split 行数。
-
-- 无新锁时，读取 v1 或 v2 的 `init.json` 并在内存升级；旧 `model`、`source` 分别映射为 `ovisocr3`、`olmocr`，数据集保留原名称。已有版本、路径、状态、自定义字段及未选择资源均保留，不移动下载目录。
-- 同步或 `--migrate-lock` 在互斥锁内先原子提交新锁，再将旧清单改名为 `init.json.bak`。新锁提交失败时原清单仍在；备份不覆盖，旧清单与既有备份同时存在时停止并要求整理。推理、评测、列表及预览只读，不触发磁盘迁移。
-- 新锁存在时优先使用它；损坏或未知版本的新锁报错，不回退旧记录覆盖新状态。升级为单向操作，旧程序不能读取新锁；不要用旧版本继续操作同一资源目录。
-- Hub 分支/标签首次解析后复用同一 SHA；重试不追踪分支。更改筛选规则时重新获取固定 SHA 的文件清单；显式修改 revision 可选择另一版本，历史目录不删除。
-- 快照复用前检查文件存在性及大小，损坏时重新获取；这不是内容哈希验证。Git 来源检查 origin、提交及工作区，保留用户修改。
-- 行图复用前核对标签结构和 PNG 可解码性；缺图、坏图或半条标签重新补齐。图片、标签和元数据均原子替换，元数据保存成功后才标记 `ready`。修改图片列、文本列或 split 路径需要新的 workspace，避免混合不同标注。
-- 行图恢复跳过已完整导出的行组；部分缺失的行组可能重复读取，文件元数据也可能重新请求。这是按样本恢复，不承诺持久化 parquet 缓存或字节级断点续传。行数小于配置上限的 split 按实际行数复用。
-- 后续资源失败不撤销前面完成的资源；未完成项保持 `downloading`。下载目录、权重与实验产物不提交 Git，自定义目录建议位于仓库外。
-- `sync` 只准备资源，不验证模型训练/推理兼容性，不进行内容润色或标注转换。
-
-成功或用户在交互中取消返回 0，资源/配置错误返回 1，参数解析错误返回 2，键盘中断返回 130。
+Hub 快照检查存在性和大小，Git 检查来源、提交与脏工作区；行图检查标签及 PNG，原子提交图片、标签和元数据，元数据完成后才标记就绪。行图按样本恢复并跳过完整行组，部分行组仍可能重读，不承诺字节级断点续传。目录布局、迁移冲突处理及失败恢复操作见[锁文件与恢复](cli.md#22-锁文件与恢复)。
 
 ### 13.4 开发检查
 
@@ -492,38 +410,7 @@ uv build
 
 推理使用 Transformers 后端，锁定 Transformers `5.10.1`、PyTorch `2.11.0` 和 torchvision `0.26.0`。torchvision 是模型 processor 加载所需的依赖。资源同步及帮助命令不导入这些推理依赖。
 
-```bash
-# 按锁文件安装推理依赖；Linux 的 PyPI PyTorch 分发包含 CUDA 依赖
-uv sync --locked --extra inference
-
-# 使用 lock.json（兼容旧 init.json）中已就绪的模型快照；生成结果目录必须不存在
-uv run --no-sync ocrmd infer notes.jpg --output .ocrmd/runs/notes-01
-
-# 限制生成长度并指定设备
-uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
-```
-
-仅使用 CPU 时，可用 uv 的 PyTorch CPU 安装方式，避免下载 CUDA 依赖：
-
-```bash
-uv sync --locked
-uv pip install --torch-backend cpu -e '.[inference]'
-OMP_NUM_THREADS=4 uv run --no-sync ocrmd infer notes.jpg --device cpu
-```
-
-CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分发；其他传递依赖由该次 `uv pip install` 解析。实际版本记录在每次运行的元数据中。后续使用 `--no-sync` 保留该环境；普通 `uv sync` 会按所选 extra 重新同步依赖。CPU 线程数示例用于控制本机运行开销，不代表通用最优值。后端安装方式见 [uv 的 PyTorch 指导](https://docs.astral.sh/uv/guides/integration/pytorch/)。
-
-| 参数 | 行为 |
-| --- | --- |
-| `image` | 单帧图片路径，支持 Pillow 可读取的常见图片；拒绝多帧文件 |
-| `-o/--output DIR` | 新结果目录；省略时在 `<workspace>/runs/` 下创建带时间及随机标识的目录 |
-| `--workspace DIR` | 资源目录，默认 `.ocrmd`；默认模型读取 `lock.json`（兼容旧清单）并检查文件大小与存在性 |
-| `--model DIR` | 完整本地模型或 checkpoint；省略时使用初始化模型 |
-| `--task NAME` | 七个官方任务之一，默认 `文档转 Markdown` |
-| `--device auto/cpu/cuda/mps` | 默认 `auto`，依次优先 CUDA、MPS，否则 CPU；显式请求不可用的设备时失败 |
-| `--max-new-tokens N` | 新生成 token 的上限，默认 4096 |
-| `--min-pixels N` | 处理器最小像素预算，默认 `448 * 448`，不得小于 1024 |
-| `--max-pixels N` | 处理器最大像素预算，默认 `2880 * 2880`，不得小于最小预算 |
+安装与 CPU 环境配置见[安装与入口](cli.md#1-安装与入口)，推理参数和调用示例见[单张图片推理手册](cli.md#3-infer单张图片推理)。
 
 处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。默认使用官方 `document_markdown` 提示词，也可选择其他任务；使用非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径尚未经过本机实测；MPS 路径已在本机实测。
 
@@ -568,16 +455,7 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 
 `infer` 是单次模型功能入口；原 `baseline` 命令已移除，任务选择统一到 `infer`。`-o` 始终是新结果目录，不是文本文件。
 
-```bash
-# 默认基座模型与 Markdown 任务
-uv run --no-sync ocrmd infer page.png
-
-# 微调后导出的完整模型
-uv run --no-sync ocrmd infer page.png --model experiments/sft/checkpoint-1000
-
-# 选择官方任务，仍保存完整运行记录
-uv run --no-sync ocrmd infer formula.png --task 公式识别 -o .ocrmd/runs/formula-01
-```
+任务名和 checkpoint 调用示例集中在[命令行手册](cli.md#3-infer单张图片推理)。
 
 任务映射位于 `ocrmd_inference.tasks`，支持文字识别、文档转 Markdown、结构化文档 JSON、版面检测、公式识别、图表解析及信息提取。单页使用 `infer(InferenceOptions(...))`；批量调用可显式传入 `TransformersGenerator`，在同一次运行中复用模型和 processor，没有跨运行全局缓存。
 
@@ -585,35 +463,7 @@ uv run --no-sync ocrmd infer formula.png --task 公式识别 -o .ocrmd/runs/form
 
 `ocrmd benchmark` 必须且只能选择 `--baseline` 或 `--model DIR`。前者选择初始化清单中固定 revision 的 `ATH-MaaS/OvisOCR3`，不下载或猜测新版本；后者选择完整本地 checkpoint。它们使用同一推理链路和评分协议。
 
-```bash
-# 默认评测已初始化 OmniDocBench 中全部简体中文笔记
-uv run --no-sync ocrmd benchmark --baseline
-
-# 先验证两页；小样本或截断结果不能当作正式基线分数
-uv run --no-sync ocrmd benchmark --baseline --limit 2 --device cpu --max-new-tokens 64
-
-# 微调模型评测并比较已有报告；两次运行须采用相同数据、提示词和参数
-uv run --no-sync ocrmd benchmark --model experiments/sft/checkpoint-1000 --compare-to .ocrmd/benchmarks/base/report.json
-
-# 自备参考 Markdown 测试清单
-uv run --no-sync ocrmd benchmark --baseline --dataset testset/samples.jsonl -o .ocrmd/benchmarks/base
-```
-
-| 参数 | 行为 |
-| --- | --- |
-| `--baseline` / `--model DIR` | 二选一；未选择或同时选择返回 2 |
-| `--dataset PATH` | 默认使用已初始化数据集；可传 OmniDocBench 目录或 JSONL 清单 |
-| `--prompt FILE` | 固定 Markdown 任务提示词；默认从初始化原始 OvisOCR3 读取，避免 checkpoint 自带提示词改变评测条件 |
-| `--limit N` | 按图片相对路径排序，取前 N 个样本；不随机抽样 |
-| `--compare-to FILE` | 读取已完成的报告；样本及其内容哈希、提示词、评分协议和生成参数须一致 |
-| `-o/--output DIR` | 新结果目录；默认在 `<workspace>/benchmarks/` 下创建，拒绝覆盖 |
-| `--workspace`、`--device`、`--max-new-tokens`、`--min-pixels`、`--max-pixels` | 含义及默认值与 `infer` 相同 |
-
-JSONL 每行包含一张图片和一份人工核验的参考 Markdown，路径相对于清单目录，必须位于其内：
-
-```json
-{"image": "images/page-001.jpg", "reference": "references/page-001.md"}
-```
+参数、报告比较示例及参考 Markdown JSONL 格式见[批量评测手册](cli.md#4-benchmark批量评测)。
 
 OmniDocBench 默认筛选 `data_source=note` 且 `language=simplified_chinese`，当前固定数据版本选出 70 页。这是**简体中文笔记分类，不等同于 handwriting 标签子集**。按块的 `order` 排序、空 order 放最后，跳过 ignore 块，按 `text`、`latex`、`html` 优先级选择非空内容并拼接；没有文本的图片块不构造参考。序列协议版本为 `omnidocbench-note-zh-v1`，只适合初步回归检查。正式实验应固定人工核验的参考 Markdown 或接入官方评分器。
 
