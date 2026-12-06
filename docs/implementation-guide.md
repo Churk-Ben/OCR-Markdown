@@ -347,96 +347,105 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 ### 13.1 使用方式
 
-在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源同步逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/sync.py` 仅负责参数转换与错误处理。CASIA 行图通过 `HfFileSystem` 与 `pyarrow` 按需读取 parquet，图片保存依赖 `pillow`；三者均在基础依赖中，不需要推理 extra。
+`ocrmd sync` 从资源目录中选择模型、数据集及上游源码。无选择参数时进入终端交互：展示名称、用途、体积提示和本地锁记录，输入序号或名称多选，确认计划后执行；默认不选择任何资源，回车、EOF 或拒绝确认均不写文件。状态展示不代表文件已经校验，实际校验发生在同步阶段。
+
+同步业务位于 [ocrmd_bootstrap](../src/ocrmd_bootstrap/)，CLI 仅适配参数。基础依赖即可使用同步功能，不需要安装 PyTorch；GitHub 源码使用 `gh` 与 `git`，其他 HTTPS Git 来源使用 `git`。不会执行下载仓库中的代码。
 
 ```bash
-# 安装锁定的项目与开发依赖
 uv sync --locked
-
-# 查看计划，不联网也不写入目录
-uv run ocrmd sync --dry-run
-
-# 准备 OvisOCR3、锁定提交的 olmOCR 源码、完整 OmniDocBench 和 CASIA 子集
-uv run ocrmd sync
-
-# 使用镜像准备模型与数据集，源码仍从 GitHub 获取
-uv run ocrmd sync --endpoint https://hf-mirror.com
-
-# 分别准备资源
-uv run ocrmd sync --only source
-uv run ocrmd sync --only model --endpoint https://hf-mirror.com
-uv run ocrmd sync --only dataset --endpoint https://hf-mirror.com
-uv run ocrmd sync --only dataset --datasets omnidocbench
-uv run ocrmd sync --only dataset --datasets casia
-uv run ocrmd sync --only dataset --datasets casia --casia-full
+uv run --no-sync ocrmd sync                              # 交互选择，不默认下载全部
+uv run --no-sync ocrmd sync --list                       # 查看目录和锁记录，不联网
+uv run --no-sync ocrmd sync --resources ovisocr3 omnidocbench
+uv run --no-sync ocrmd sync --resources casia             # 默认行数上限
+uv run --no-sync ocrmd sync --resources casia --full      # 补齐完整 split
+uv run --no-sync ocrmd sync --all                        # 明确下载全部登记资源
+uv run --no-sync ocrmd sync --catalog resources.local.toml --resources notes
+uv run --no-sync ocrmd sync --resources casia --limit casia:train=100 --limit casia:test=20
+uv run --no-sync ocrmd sync --resources omnidocbench --dry-run
+uv run --no-sync ocrmd sync --migrate-lock               # 仅迁移旧清单，无资源下载
 ```
 
-`uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd sync`。`python -m ocrmd` 提供相同命令入口。
+已有 CUDA/CPU 专用环境使用 `--no-sync`，避免重新安装项目默认推理依赖。模块入口 `python -m ocrmd` 提供相同功能。
 
 | 参数 | 用途 |
 | --- | --- |
-| `--workspace PATH` | 资源目录，默认为当前目录下 `.ocrmd`；相对路径按执行目录解析 |
-| `--only all/model/source/dataset/casia` | 选择资源类别，默认按源码、模型、数据集列表的顺序全部准备；`casia` 保留为只选 CASIA 的兼容别名 |
-| `--datasets NAME [NAME ...]` | 数据集选择列表，可选 `omnidocbench`、`casia`，默认两者；配合 `--only dataset` 只同步数据集 |
-| `--model-id namespace/name` | 模型仓库，默认 `ATH-MaaS/OvisOCR3` |
-| `--model-revision REV` | 模型分支、标签或完整提交，默认 `main`；首次解析后锁定实际提交 |
-| `--olmocr-revision SHA` | 上游完整 40 位小写提交，默认本指导文档调研提交 |
-| `--dataset-revision REV` | OmniDocBench 分支、标签或提交，默认 `aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec`；首次解析后锁定实际提交 |
-| `--endpoint URL` | 模型与数据集下载端点；未传入时使用 `HF_ENDPOINT` 或官方站点 |
-| `--max-workers N` | 模型与数据集文件下载并发数，默认 4，须大于零 |
-| `--casia-train-limit N` | CASIA 训练 split 导出行数，默认 8000 |
-| `--casia-test-limit N` | CASIA 测试 split 导出行数，默认 2000 |
-| `--casia-full` | 导出 CASIA 完整 split；可在已有子集目录上补齐 |
-| `--dry-run` | 只显示传入参数构成的计划，不解析远端版本、不检查已有资源 |
+| `--catalog PATH` | 加载 TOML 扩展目录；同名条目完整替换内置条目，不隐式合并字段 |
+| `--resources NAME ...` | 按名称选择资源，适合脚本；显式选择直接执行，不再弹出确认 |
+| `--all` | 明确同步当前目录全部资源，包括自定义登记项 |
+| `--interactive / -i` | 在所有或显式指定的候选资源中交互选择 |
+| `--yes / -y` | 跳过交互选择后的执行确认，不自动全选；不使无选择的非终端调用开始下载 |
+| `--list` | 列出目录、体积提示及本地锁记录，不联网或迁移 |
+| `--workspace PATH` | 资源目录，默认当前执行目录下的 `.ocrmd` |
+| `--revision NAME=REV` | 覆盖所选资源版本，可重复；Git 来源要求完整 40 位小写 SHA |
+| `--limit NAME:SPLIT=N` | 覆盖行图 split 的导出上限，可重复；已有较大子集不缩减 |
+| `--full` | 对所选行图资源导出完整 split；已有完整数据保持完整模式 |
+| `--endpoint URL` | Hub 下载端点，默认 `HF_ENDPOINT` 或官方站点 |
+| `--max-workers N` | Hub 快照文件下载并发数，默认 4；不用于 parquet 行图导出 |
+| `--dry-run` | 预览所选计划，不联网或写盘；无选择时预览全部，不实际下载 |
+| `--migrate-lock` | 单独迁移清单，不下载、移动或验证资源文件 |
 
-模型与数据集认证沿用 Hub 的环境变量或本地登录状态，可使用 `HF_TOKEN`。端点参数不接受嵌入凭据；资源记录不保存认证 token。
+非终端环境无资源选择时返回错误，不读取管道答案、不默认下载全部。旧的 `--only`、`--datasets`、模型/数据集 revision 和 CASIA 参数仍兼容，推荐迁移到具名资源参数；`--only dataset` 仍选择目录中的全部数据集。`--resources`、`--all`、`--only` 互斥，`--datasets` 可单独使用或配合 `--only dataset/all`。
 
-### 13.2 目录与版本记录
+认证使用 Hub 登录状态或 `HF_TOKEN`，端点不接受嵌入凭据；锁文件不保存 token。体积提示来自资源目录，不是精确下载量或空间配额；未知大小不会显示为零。
+
+### 13.2 新增资源配置
+
+内置目录为 [resources.toml](../src/ocrmd_bootstrap/resources.toml)，通过 `--catalog` 加载项目外的扩展目录也可登记资源。资源无最小体积限制；新增同类资源无需修改 CLI、清单结构或下载分派代码。以下为占位仓库示例，使用前替换来源：
+
+```toml
+schema_version = 1
+
+[[resources]]
+name = "notes"
+kind = "dataset"
+strategy = "hub"
+source = "your-org/handwritten-notes"
+revision = "main"
+description = "人工核验的页图与 Markdown 配对"
+size_hint = "待核对上游体积"
+allow_patterns = ["images/**", "labels.jsonl"]
+```
+
+| 下载方式 | 配置与边界 |
+| --- | --- |
+| `hub` | `kind = "model"` 或 `"dataset"`；`source` 为 Hub 仓库；省略 `allow_patterns` 下载完整快照，指定时只下载匹配文件；零匹配报错 |
+| `git` | `kind = "source"`；`source` 为无凭据的 HTTPS Git 地址；固定完整 SHA；不自动切换或覆盖脏工作区 |
+| `parquet_lines` | `kind = "dataset"`；`source` 为 Hub 仓库；`splits = { train = "data/train.parquet" }` 和 `limits = { train = 8000 }`；每个 split 对应一个 parquet 文件；默认列名为 `image`、`text`，可用 `image_column`、`text_column` 覆盖 |
+
+行图策略支持二进制图片列，或含 `bytes` 的图片结构列；文本列必须为字符串。不支持仅外部图片路径、任意压缩包或任意配置脚本，新的传输格式需增加明确的下载策略。CASIA 是该策略的一项内置配置，不再有专用下载分支。
+
+`name` 是稳定的锁记录键，修改名称会产生另一条记录；同名覆盖必须提供完整规格。推理仍以 `ovisocr3` 为默认模型，默认评测仍使用 `omnidocbench`；登记其他模型不会自动改变这两个业务角色，其他模型可通过推理的 `--model` 指定本地目录。CASIA 用于辅助行级文字识别，前缀子集不代表整页结构监督或正式实验抽样方案，当前 benchmark 不直接读取其 TSV。
+
+所有包仍属于同一个分发项目，无新增功能包或第三方依赖。`config.py` 读取和验证目录，`bootstrap.py` 分派 Hub/Git/行图策略，`lines.py` 负责行图格式和恢复，`manifest.py` 负责锁文件迁移，`interactive.py` 负责终端选择；可复用库入口为 `load_catalog`、`ResourceSpec`、`InitOptions(resources=...)`、`initialize`。
+
+### 13.3 锁文件、迁移与恢复
 
 ```text
 .ocrmd/
-├── init.json
-├── .init.lock
-├── models/
-│   └── ATH-MaaS/OvisOCR3/<模型提交>/
-├── datasets/
-│   ├── opendatalab/OmniDocBench/<数据集提交>/
-│   └── Teklia/CASIA-HWDB2-line/<数据集提交>/
-│       ├── images/{train,test}/*.png
-│       ├── labels.tsv
-│       └── meta.json
-└── sources/
-    └── olmocr/<上游提交>/
+├── lock.json
+├── init.json.bak                       # 首次从旧清单迁移时保留
+├── .init.lock                         # 跨版本共用的进程互斥锁
+├── models/<Hub 仓库>/<解析提交>/
+├── datasets/<Hub 仓库>/<解析提交>/
+│   ├── images/<split>/*.png            # 行图策略产物
+│   ├── labels.tsv
+│   └── meta.json
+└── sources/<资源名>/<固定提交>/
 ```
 
-`init.json` 使用 `schema_version: 2`，模型、源码仍记录在 `model`、`source` 中；所有数据集统一保存在 `datasets` 列表，每项以 `name` 区分 `omnidocbench` 或 `casia`，分别记录来源、实际提交、相对路径和状态。快照型资源另存文件清单，CASIA 另存模式、行数上限与计数。读取旧版清单时，将原 `dataset`、`casia` 记录迁入列表，保留版本、路径、状态及其他字段；只读不会写文件，下次同步在锁内保存新版清单，已有资源无需移动或重新下载。迁移为单向升级，旧版本程序无法读取新版清单。
+`lock.json` 为 `schema_version: 3`，统一使用 `resources` 对象按资源名称登记来源、请求版本、解析 SHA、目录、策略、类别和状态。快照保存文件清单及筛选条件；行图保存导出配置、上限、计数和已知实际 split 行数。
 
-数据集配置集中在 `ocrmd_bootstrap/config.py` 的 `DATASETS` 目录中，登记名称、仓库、固定版本与准备策略；bootstrap 按所选列表遍历，再分派完整快照或行图导出策略。`manifest.py` 负责清单迁移、列表查找和原子写入；`bootstrap.py` 负责同步编排和下载执行，仍共用同一分发项目，无新增依赖。`benchmark` 按名称读取 OmniDocBench，列表顺序不会改变默认评测集。
+- 无新锁时，读取 v1 或 v2 的 `init.json` 并在内存升级；旧 `model`、`source` 分别映射为 `ovisocr3`、`olmocr`，数据集保留原名称。已有版本、路径、状态、自定义字段及未选择资源均保留，不移动下载目录。
+- 同步或 `--migrate-lock` 在互斥锁内先原子提交新锁，再将旧清单改名为 `init.json.bak`。新锁提交失败时原清单仍在；备份不覆盖，旧清单与既有备份同时存在时停止并要求整理。推理、评测、列表及预览只读，不触发磁盘迁移。
+- 新锁存在时优先使用它；损坏或未知版本的新锁报错，不回退旧记录覆盖新状态。升级为单向操作，旧程序不能读取新锁；不要用旧版本继续操作同一资源目录。
+- Hub 分支/标签首次解析后复用同一 SHA；重试不追踪分支。更改筛选规则时重新获取固定 SHA 的文件清单；显式修改 revision 可选择另一版本，历史目录不删除。
+- 快照复用前检查文件存在性及大小，损坏时重新获取；这不是内容哈希验证。Git 来源检查 origin、提交及工作区，保留用户修改。
+- 行图复用前核对标签结构和 PNG 可解码性；缺图、坏图或半条标签重新补齐。图片、标签和元数据均原子替换，元数据保存成功后才标记 `ready`。修改图片列、文本列或 split 路径需要新的 workspace，避免混合不同标注。
+- 行图恢复跳过已完整导出的行组；部分缺失的行组可能重复读取，文件元数据也可能重新请求。这是按样本恢复，不承诺持久化 parquet 缓存或字节级断点续传。行数小于配置上限的 split 按实际行数复用。
+- 后续资源失败不撤销前面完成的资源；未完成项保持 `downloading`。下载目录、权重与实验产物不提交 Git，自定义目录建议位于仓库外。
+- `sync` 只准备资源，不验证模型训练/推理兼容性，不进行内容润色或标注转换。
 
-下载完整模型快照，包括权重、配置、tokenizer、processor 和提示词；实际文件以模型仓库清单为准。
-
-CASIA-HWDB2-line 默认导出 8,000 条训练行与 2,000 条测试行，只读取所需的 parquet row group；`labels.tsv` 的列为 `split`、`index`、`image`、`text`，`meta.json` 记录版本、模式、上限与计数。`--casia-full` 在同一目录补齐完整 split，按行号跳过已导出样本；中断后重跑同一命令可继续。
-
-OmniDocBench 下载完整官方快照，保留 `images/`、`OmniDocBench.json`、`with_mask.json` 和官方说明，不筛选中文手写子集或转换标注。默认版本与 `tmp` 中样本来源一致，共 1,662 个文件、1,550,688,430 字节（约 1.55 GB / 1.44 GiB）；不依赖或改动 `tmp` 中已有数据。来源：[官方数据集](https://huggingface.co/datasets/opendatalab/OmniDocBench/tree/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec)。
-
-默认资源目录已被 Git 忽略。模型、数据集、上游仓库和下载缓存均不会进入本项目提交。使用自定义工作目录时，建议放在仓库外；若放在仓库内，应自行配置对应忽略规则。
-
-模型或数据集使用分支、标签时，首次解析后会通过当前资源记录复用同一实际提交。需要新版本时显式传入提交 SHA，或使用新的工作目录；不会在每次运行时静默跟随远端分支。不同提交保存在独立目录，`init.json` 记录当前选用的资源。
-
-源码通过 `gh repo clone` 获取并以 detached HEAD 检出固定提交。已有目录必须具备正确 origin、提交及干净工作区；存在修改或未跟踪文件时命令停止，不自动 reset、pull 或覆盖。建议将该目录作为上游参考，需要开发修改时另建工作副本。
-
-### 13.3 重复执行与失败恢复
-
-- 同一工作目录使用文件锁，避免两个资源同步进程同时写入状态。
-- 就绪模型与数据集通过文件存在性和大小检查后直接复用，不重新访问远端；这不是内容哈希校验。
-- 未完成模型或数据集下载保持 `downloading` 状态，重跑时使用已解析提交和 Hub 的下载缓存继续。
-- 检测到缺失或大小不符的文件时重新获取；全部文件通过检查后才标记 `ready`。
-- 源码在临时目录完成检出与验证后再放入正式目录，失败不会留下半成品正式目录。
-- 各资源及各数据集分别保存状态。后续数据集下载失败不撤销已完成的数据集；只同步所选数据集也会保留其他数据集记录，修复网络后重跑即可。
-- CASIA 按 `labels.tsv` 中的 split 与行号断点续跑，已存在的行不重复下载；子集补齐为完整 split 时不清理多余文件。
-- `sync` 只保证资源准备，不验证模型架构能否被训练或推理后端加载。它按所选版本补齐或复用资源，不自动更新到远端最新版本。
-
-正常完成返回 0，资源同步错误返回 1，命令行参数解析错误返回 2，用户中断返回 130。具体错误会写入标准错误输出，资源路径和执行进度写入标准输出。
+成功或用户在交互中取消返回 0，资源/配置错误返回 1，参数解析错误返回 2，键盘中断返回 130。
 
 ### 13.4 开发检查
 
@@ -487,7 +496,7 @@ uv build
 # 按锁文件安装推理依赖；Linux 的 PyPI PyTorch 分发包含 CUDA 依赖
 uv sync --locked --extra inference
 
-# 使用 init.json 中已就绪的模型快照；生成结果目录必须不存在
+# 使用 lock.json（兼容旧 init.json）中已就绪的模型快照；生成结果目录必须不存在
 uv run --no-sync ocrmd infer notes.jpg --output .ocrmd/runs/notes-01
 
 # 限制生成长度并指定设备
@@ -508,7 +517,7 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 | --- | --- |
 | `image` | 单帧图片路径，支持 Pillow 可读取的常见图片；拒绝多帧文件 |
 | `-o/--output DIR` | 新结果目录；省略时在 `<workspace>/runs/` 下创建带时间及随机标识的目录 |
-| `--workspace DIR` | 资源目录，默认 `.ocrmd`；默认模型读取 `init.json` 并检查文件大小与存在性 |
+| `--workspace DIR` | 资源目录，默认 `.ocrmd`；默认模型读取 `lock.json`（兼容旧清单）并检查文件大小与存在性 |
 | `--model DIR` | 完整本地模型或 checkpoint；省略时使用初始化模型 |
 | `--task NAME` | 七个官方任务之一，默认 `文档转 Markdown` |
 | `--device auto/cpu/cuda/mps` | 默认 `auto`，依次优先 CUDA、MPS，否则 CPU；显式请求不可用的设备时失败 |
