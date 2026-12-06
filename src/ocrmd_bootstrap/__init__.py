@@ -1,35 +1,22 @@
-"""下载并记录固定版本的模型、数据集和上游源码。"""
+"""配置驱动的资源同步、版本锁定与清单迁移。"""
 
-from ocrmd_bootstrap.bootstrap import check_model_files, initialize
-from ocrmd_bootstrap.config import (
-    CASIA_REPO_ID,
-    CASIA_REVISION,
-    CASIA_TEST_LIMIT,
-    CASIA_TRAIN_LIMIT,
-    DEFAULT_DATASET,
-    DEFAULT_DATASET_REVISION,
-    DEFAULT_DATASETS,
-    DEFAULT_MODEL,
-    DEFAULT_OLMOCR_COMMIT,
-    InitOptions,
-)
+from ocrmd_bootstrap.bootstrap import initialize, show_plan
+from ocrmd_bootstrap.config import DEFAULT_MODEL, InitOptions, ResourceSpec, load_catalog
 from ocrmd_bootstrap.errors import InitError
-from ocrmd_bootstrap.manifest import dataset_record, load_manifest
+from ocrmd_bootstrap.files import check_model_files
+from ocrmd_bootstrap.manifest import dataset_record, load_manifest, migrate_manifest, resource_record
 
 __all__ = [
-    "CASIA_REPO_ID",
-    "CASIA_REVISION",
-    "CASIA_TEST_LIMIT",
-    "CASIA_TRAIN_LIMIT",
-    "DEFAULT_DATASET",
-    "DEFAULT_DATASET_REVISION",
-    "DEFAULT_DATASETS",
     "DEFAULT_MODEL",
-    "DEFAULT_OLMOCR_COMMIT",
     "InitError",
     "InitOptions",
+    "ResourceSpec",
     "check_model_files",
     "dataset_record",
     "initialize",
+    "load_catalog",
     "load_manifest",
+    "migrate_manifest",
+    "resource_record",
+    "show_plan",
 ]

@@ -3,14 +3,14 @@
 import hashlib
 from pathlib import Path
 
-from ocrmd_bootstrap import DEFAULT_MODEL, check_model_files, load_manifest
+from ocrmd_bootstrap import DEFAULT_MODEL, check_model_files, load_manifest, resource_record
 from ocrmd_inference import InferenceError, ModelSpec
 
 
 def model_from_workspace(workspace: Path, *, baseline: bool = False) -> ModelSpec:
     """读取已就绪的模型快照；基线仅接受项目原始模型仓库。"""
-    model = load_manifest(workspace).get("model", {})
-    if model.get("status") != "ready":
+    model = resource_record(load_manifest(workspace), "ovisocr3")
+    if model.get("kind") != "model" or model.get("status") != "ready":
         raise InferenceError("模型尚未就绪，请先执行 ocrmd sync --only model")
     try:
         directory = (workspace / model["local_path"]).resolve()
