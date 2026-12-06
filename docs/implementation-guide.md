@@ -347,7 +347,7 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 ### 13.1 使用方式
 
-在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源同步逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/sync.py` 仅负责参数转换与错误处理。
+在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源同步逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/sync.py` 仅负责参数转换与错误处理。CASIA 行图通过 `HfFileSystem` 与 `pyarrow` 按需读取 parquet，图片保存依赖 `pillow`；三者均在基础依赖中，不需要推理 extra。
 
 ```bash
 # 安装锁定的项目与开发依赖
@@ -366,6 +366,8 @@ uv run ocrmd sync --endpoint https://hf-mirror.com
 uv run ocrmd sync --only source
 uv run ocrmd sync --only model --endpoint https://hf-mirror.com
 uv run ocrmd sync --only dataset --endpoint https://hf-mirror.com
+uv run ocrmd sync --only casia
+uv run ocrmd sync --only casia --casia-full
 ```
 
 `uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd sync`。`python -m ocrmd` 提供相同命令入口。
@@ -373,13 +375,16 @@ uv run ocrmd sync --only dataset --endpoint https://hf-mirror.com
 | 参数 | 用途 |
 | --- | --- |
 | `--workspace PATH` | 资源目录，默认为当前目录下 `.ocrmd`；相对路径按执行目录解析 |
-| `--only all/model/source/dataset` | 选择资源，默认按源码、模型、数据集的顺序全部准备 |
+| `--only all/model/source/dataset/casia` | 选择资源，默认按源码、模型、数据集、CASIA 的顺序全部准备 |
 | `--model-id namespace/name` | 模型仓库，默认 `ATH-MaaS/OvisOCR3` |
 | `--model-revision REV` | 模型分支、标签或完整提交，默认 `main`；首次解析后锁定实际提交 |
 | `--olmocr-revision SHA` | 上游完整 40 位小写提交，默认本指导文档调研提交 |
 | `--dataset-revision REV` | OmniDocBench 分支、标签或提交，默认 `aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec`；首次解析后锁定实际提交 |
 | `--endpoint URL` | 模型与数据集下载端点；未传入时使用 `HF_ENDPOINT` 或官方站点 |
 | `--max-workers N` | 模型与数据集文件下载并发数，默认 4，须大于零 |
+| `--casia-train-limit N` | CASIA 训练 split 导出行数，默认 8000 |
+| `--casia-test-limit N` | CASIA 测试 split 导出行数，默认 2000 |
+| `--casia-full` | 导出 CASIA 完整 split；可在已有子集目录上补齐 |
 | `--dry-run` | 只显示传入参数构成的计划，不解析远端版本、不检查已有资源 |
 
 模型与数据集认证沿用 Hub 的环境变量或本地登录状态，可使用 `HF_TOKEN`。端点参数不接受嵌入凭据；资源记录不保存认证 token。
@@ -393,12 +398,18 @@ uv run ocrmd sync --only dataset --endpoint https://hf-mirror.com
 ├── models/
 │   └── ATH-MaaS/OvisOCR3/<模型提交>/
 ├── datasets/
-│   └── opendatalab/OmniDocBench/<数据集提交>/
+│   ├── opendatalab/OmniDocBench/<数据集提交>/
+│   └── Teklia/CASIA-HWDB2-line/<数据集提交>/
+│       ├── images/{train,test}/*.png
+│       ├── labels.tsv
+│       └── meta.json
 └── sources/
     └── olmocr/<上游提交>/
 ```
 
-`init.json` 分别在 `model`、`source`、`dataset` 中记录来源、实际提交、相对路径和状态。模型与数据集记录还保存请求 revision、下载端点及文件清单。下载完整模型快照，包括权重、配置、tokenizer、processor 和提示词；实际文件以模型仓库清单为准。
+`init.json` 分别在 `model`、`source`、`dataset`、`casia` 中记录来源、实际提交、相对路径和状态；`casia` 另存模式、行数上限与计数。模型与数据集记录还保存请求 revision、下载端点及文件清单。下载完整模型快照，包括权重、配置、tokenizer、processor 和提示词；实际文件以模型仓库清单为准。
+
+CASIA-HWDB2-line 默认导出 8,000 条训练行与 2,000 条测试行，只读取所需的 parquet row group；`labels.tsv` 的列为 `split`、`index`、`image`、`text`，`meta.json` 记录版本、模式、上限与计数。`--casia-full` 在同一目录补齐完整 split，按行号跳过已导出样本；中断后重跑同一命令可继续。
 
 OmniDocBench 下载完整官方快照，保留 `images/`、`OmniDocBench.json`、`with_mask.json` 和官方说明，不筛选中文手写子集或转换标注。默认版本与 `tmp` 中样本来源一致，共 1,662 个文件、1,550,688,430 字节（约 1.55 GB / 1.44 GiB）；不依赖或改动 `tmp` 中已有数据。来源：[官方数据集](https://huggingface.co/datasets/opendatalab/OmniDocBench/tree/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec)。
 
@@ -415,7 +426,8 @@ OmniDocBench 下载完整官方快照，保留 `images/`、`OmniDocBench.json`�
 - 未完成模型或数据集下载保持 `downloading` 状态，重跑时使用已解析提交和 Hub 的下载缓存继续。
 - 检测到缺失或大小不符的文件时重新获取；全部文件通过检查后才标记 `ready`。
 - 源码在临时目录完成检出与验证后再放入正式目录，失败不会留下半成品正式目录。
-- 三项资源分别保存状态。后续资源下载失败不撤销已完成的资源准备，修复网络后重跑即可。
+- 各资源分别保存状态。后续资源下载失败不撤销已完成的资源准备，修复网络后重跑即可。
+- CASIA 按 `labels.tsv` 中的 split 与行号断点续跑，已存在的行不重复下载；子集补齐为完整 split 时不清理多余文件。
 - `sync` 只保证资源准备，不验证模型架构能否被训练或推理后端加载。它按所选版本补齐或复用资源，不自动更新到远端最新版本。
 
 正常完成返回 0，资源同步错误返回 1，命令行参数解析错误返回 2，用户中断返回 130。具体错误会写入标准错误输出，资源路径和执行进度写入标准输出。

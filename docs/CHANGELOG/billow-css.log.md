@@ -2,6 +2,11 @@
 
 ## 2026-12-06
 
+### CASIA 同步实施指导
+
+- 实施指导第 13 节补充 `--only casia`、`--casia-full`、默认 8,000 条训练行加 2,000 条测试行、CASIA 目录与 `labels.tsv`/`meta.json` 格式、断点续跑及各资源状态说明，并注明 `pyarrow` 与 `pillow` 位于基础依赖。
+- 验收：仅文档改动，`pytest` 28 项与 Ruff 检查通过。
+
 ### CASIA 同步文档
 
 - README 补充 CASIA 资源同步说明：`--only casia`、默认 8,000 条训练行加 2,000 条测试行、导出目录与 `--casia-full`，并在来源与许可中标注 CASIA-HWDB2-line。
