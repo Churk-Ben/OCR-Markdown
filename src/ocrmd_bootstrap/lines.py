@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ocrmd_bootstrap.config import InitOptions, ResourceSpec
 from ocrmd_bootstrap.errors import InitError
-from ocrmd_bootstrap.files import safe_file_path
+from ocrmd_bootstrap.files import resource_directory, safe_file_path
 from ocrmd_bootstrap.manifest import resource_record, save_manifest
 
 HEADER = ("split", "index", "image", "text")
@@ -134,13 +134,13 @@ def _iter_rows(resource: ResourceSpec, revision: str, split: str, endpoint: str,
 def export_lines(options: InitOptions, workspace: Path, manifest: dict, resource: ResourceSpec, revision: str) -> None:
     """复用可验证的导出结果，补齐缺行；元数据成功落盘后才提交 ready。"""
     old = resource_record(manifest, resource.name)
-    directory = safe_file_path(workspace, f"datasets/{resource.source}/{revision}")
+    directory = resource_directory(workspace, resource, revision, manifest)
     export_spec = {
         "splits": resource.splits,
         "image_column": resource.image_column,
         "text_column": resource.text_column,
     }
-    same_source = old.get("repo_id") == resource.source and old.get("resolved_revision") == revision
+    same_source = resource.matches_record(old) and old.get("resolved_revision") == revision
     if not same_source:
         old = {}
     if old.get("export_spec", export_spec) != export_spec:
@@ -188,6 +188,7 @@ def export_lines(options: InitOptions, workspace: Path, manifest: dict, resource
         )
     )
     record = {
+        "platform": resource.platform,
         "kind": resource.kind,
         "strategy": resource.strategy,
         "repo_id": resource.source,

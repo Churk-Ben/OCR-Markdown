@@ -353,15 +353,15 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 ### 13.2 配置与职责
 
-同类资源通过 [resources.toml](../src/ocrmd_bootstrap/resources.toml) 登记，或使用 `--catalog` 扩展；支持 Hub 完整/筛选快照、HTTPS Git 固定提交及通用 parquet 行图导出。资源名称是稳定的锁记录键，不等同于推理和评测的业务角色。配置字段和示例见[资源登记](cli.md#21-登记自定义资源)。
+同类资源通过 [resources.toml](../src/ocrmd_bootstrap/resources.toml) 登记，或使用 `--catalog` 扩展；按平台与策略组合支持 `hf + snapshot`、`gh + git`、`hf + parquet_lines`。资源名称是稳定的锁记录键，不等同于推理和评测的业务角色；物理目录统一按平台、仓库及解析 SHA 组织。配置字段和示例见[资源登记](cli.md#21-登记自定义资源)。
 
-`config.py` 读取和验证目录，`bootstrap.py` 分派下载策略，`lines.py` 负责行图格式和恢复，`manifest.py` 负责锁文件迁移，`interactive.py` 负责终端选择。库入口为 `load_catalog`、`ResourceSpec`、`InitOptions(resources=...)`、`initialize`，配置和依赖显式传入；仍共用原分发项目，无新增功能包或第三方依赖。
+`config.py` 读取和验证目录，`bootstrap.py` 按平台与策略分派，`files.py` 统一生成资源路径，`lines.py` 负责行图格式和恢复，`manifest.py` 只读写当前锁格式，`migration.py` 集中处理历史清单与目录迁移，`interactive.py` 负责终端选择。库入口为 `load_catalog`、`ResourceSpec`、`InitOptions(resources=...)`、`initialize`、`migrate_resources`，配置和依赖显式传入；仍共用原分发项目，无新增功能包或第三方依赖。
 
 CASIA 是辅助行级文字识别数据，不提供整页 Markdown 结构监督。前缀子集用于流程验证，不直接构成正式实验抽样方案，当前 benchmark 不直接读取其 TSV。
 
 ### 13.3 锁文件与恢复边界
 
-资源锁采用 `lock.json` v3，统一按资源 ID 登记。兼容只读加载 v1/v2 `init.json`，同步时在旧互斥锁 `.init.lock` 内原子升级并保留备份；不移动资源或改变已解析版本。默认推理按 `ovisocr3`、默认评测按 `omnidocbench` 读取，与资源登记顺序无关。
+资源锁采用 `lock.json` v4，统一按资源 ID 登记平台与下载状态。旧 v1/v2 `init.json` 和 v3 `lock.json` 必须通过独立 `ocrmd migrate` 升级；迁移在 `.init.lock` 内预检、备份清单、移动登记资源目录并原子提交新锁，不改变已解析版本。普通读取、同步、推理及评测不执行迁移。默认推理按 `ovisocr3`、默认评测按 `omnidocbench` 读取，与资源登记顺序无关。
 
 Hub 快照检查存在性和大小，Git 检查来源、提交与脏工作区；行图检查标签及 PNG，原子提交图片、标签和元数据，元数据完成后才标记就绪。行图按样本恢复并跳过完整行组，部分行组仍可能重读，不承诺字节级断点续传。目录布局、迁移冲突处理及失败恢复操作见[锁文件与恢复](cli.md#22-锁文件与恢复)。
 

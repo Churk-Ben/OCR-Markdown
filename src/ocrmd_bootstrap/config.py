@@ -18,6 +18,7 @@ class ResourceSpec:
     """资源身份、下载策略与展示信息；名称是锁文件的稳定键。"""
 
     name: str
+    platform: str
     kind: str
     strategy: str
     source: str
@@ -29,6 +30,24 @@ class ResourceSpec:
     limits: dict[str, int] = field(default_factory=dict)
     image_column: str = "image"
     text_column: str = "text"
+
+    @property
+    def repository(self) -> str:
+        """返回平台对应的下载地址或仓库标识。"""
+        return f"https://github.com/{self.source}.git" if self.platform == "gh" else self.source
+
+    def matches_record(self, record: dict) -> bool:
+        """匹配平台、仓库、用途与策略，不比较请求版本或本地状态。"""
+        source = record.get("repo_id", record.get("repository", ""))
+        expected = self.repository
+        if self.platform == "gh" and isinstance(source, str):
+            source, expected = source.removesuffix(".git"), expected.removesuffix(".git")
+        return (
+            record.get("platform") == self.platform
+            and record.get("kind") == self.kind
+            and record.get("strategy") == self.strategy
+            and source == expected
+        )
 
 
 @dataclass(frozen=True)
@@ -59,26 +78,30 @@ def validate_resource(resource: ResourceSpec) -> None:
         raise InitError("资源名称须为小写字母、数字、下划线或连字符")
     if resource.kind not in {"model", "dataset", "source"}:
         raise InitError(f"{resource.name} 的 kind 必须为 model、dataset 或 source")
-    allowed = {"hub": {"model", "dataset"}, "git": {"source"}, "parquet_lines": {"dataset"}}
-    if resource.kind not in allowed.get(resource.strategy, set()):
-        raise InitError(f"{resource.name} 的 strategy 与 kind 不兼容")
+    allowed = {
+        ("hf", "snapshot"): {"model", "dataset"},
+        ("gh", "git"): {"source"},
+        ("hf", "parquet_lines"): {"dataset"},
+    }
+    if resource.kind not in allowed.get((resource.platform, resource.strategy), set()):
+        raise InitError(f"{resource.name} 的 platform、strategy 与 kind 组合不受支持")
     if not resource.revision.strip():
         raise InitError(f"{resource.name} 的 revision 不能为空")
-    if resource.strategy == "git":
-        url = urlsplit(resource.source)
-        if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
-            raise InitError(f"{resource.name} 的 Git 来源必须是不含凭据的 HTTPS 地址")
+    parts = resource.source.split("/")
+    if len(parts) != 2 or any(
+        not re.fullmatch(r"[\w.-]+", part) or part in {".", ".."} or part.endswith(".") for part in parts
+    ):
+        raise InitError(f"{resource.name} 的 source 必须是 namespace/name，不包含 URL 或 .git 后缀")
+    if resource.platform == "gh":
+        if resource.source.endswith(".git"):
+            raise InitError(f"{resource.name} 的 source 不应包含 .git 后缀")
         if not re.fullmatch(r"[0-9a-f]{40}", resource.revision):
             raise InitError(f"{resource.name} 的 Git revision 必须是完整的 40 位小写 SHA")
-    else:
-        parts = resource.source.split("/")
-        if len(parts) != 2 or any(not re.fullmatch(r"[\w.-]+", part) or part in {".", ".."} for part in parts):
-            raise InitError(f"{resource.name} 的 Hub 来源必须是 namespace/name")
     if not isinstance(resource.allow_patterns, (tuple, list)) or any(
         not isinstance(pattern, str) or not pattern for pattern in resource.allow_patterns
     ):
         raise InitError(f"{resource.name} 的 allow_patterns 必须为非空字符串列表")
-    if resource.allow_patterns and resource.strategy != "hub":
+    if resource.allow_patterns and resource.strategy != "snapshot":
         raise InitError("allow_patterns 仅用于 Hub 快照")
     if resource.strategy == "parquet_lines":
         if not resource.splits or any(
@@ -100,8 +123,8 @@ def _read_catalog(path: Path) -> dict[str, ResourceSpec]:
     try:
         with path.open("rb") as handle:
             data = tomllib.load(handle)
-        if set(data) != {"schema_version", "resources"} or data["schema_version"] != 1:
-            raise ValueError("目录需要 schema_version = 1 和 [[resources]]")
+        if set(data) != {"schema_version", "resources"} or data["schema_version"] != 2:
+            raise ValueError("目录需要 schema_version = 2 和 [[resources]]；旧目录需增加 platform 并更新策略与来源")
         records = data["resources"]
         if not isinstance(records, list):
             raise ValueError("resources 必须为表数组")
@@ -110,6 +133,7 @@ def _read_catalog(path: Path) -> dict[str, ResourceSpec]:
             spec = ResourceSpec(**record)
             for key in (
                 "name",
+                "platform",
                 "kind",
                 "strategy",
                 "source",

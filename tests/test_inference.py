@@ -158,16 +158,21 @@ def test_checkpoint_prompt_fallback_and_task_output(options, monkeypatch):
     (checkpoint / "model.safetensors").write_bytes(b"first")
     assert select_model(root, checkpoint, fallback_prompts=False).directory == checkpoint
     (options.model.directory / "prompts/formula_recognition.txt").write_text("formula")
-    (root / "init.json").write_text(
+    (root / "lock.json").write_text(
         json.dumps(
             {
-                "schema_version": 1,
-                "model": {
-                    "status": "ready",
-                    "repo_id": "ATH-MaaS/OvisOCR3",
-                    "resolved_revision": "a" * 40,
-                    "local_path": "model",
-                    "files": [{"path": "config.json", "size": None}],
+                "schema_version": 4,
+                "resources": {
+                    "ovisocr3": {
+                        "platform": "hf",
+                        "kind": "model",
+                        "strategy": "snapshot",
+                        "status": "ready",
+                        "repo_id": "ATH-MaaS/OvisOCR3",
+                        "resolved_revision": "a" * 40,
+                        "local_path": "model",
+                        "files": [{"path": "config.json", "size": None}],
+                    }
                 },
             }
         )

@@ -19,11 +19,12 @@ def test_catalog_only_registration_drives_download_and_pins_filtered_inventory(t
 
     catalog = tmp_path / "custom.toml"
     catalog.write_text(
-        """schema_version = 1
+        """schema_version = 2
 [[resources]]
 name = "tiny"
+platform = "hf"
 kind = "dataset"
-strategy = "hub"
+strategy = "snapshot"
 source = "example/tiny"
 revision = "main"
 allow_patterns = ["*.json"]
@@ -53,6 +54,8 @@ allow_patterns = ["*.json"]
     api.dataset_info.assert_called_once()
     saved = load_manifest(workspace)["resources"]
     assert set(saved) == {"tiny"}
+    assert saved["tiny"]["platform"] == "hf"
+    assert saved["tiny"]["local_path"] == f"hf/example/tiny/{'a' * 40}"
     assert saved["tiny"]["files"] == [{"path": "data.json", "size": 2}]
     catalog.write_text(catalog.read_text().replace('["*.json"]', '["*.bin"]'), encoding="utf-8")
     monkeypatch.setattr(bootstrap, "snapshot_download", Mock(side_effect=RuntimeError("暂停下载")))

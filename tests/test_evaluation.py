@@ -109,20 +109,18 @@ def test_sequence_metrics_preserve_insertions_and_markup():
     assert score("标题", "# 标题")["exact_match"] is False
 
 
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_benchmark_selects_omnidocbench_from_manifest(benchmark_options, monkeypatch, schema_version):
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_benchmark_selects_omnidocbench_from_manifest(benchmark_options, monkeypatch, reverse_order):
     from ocrmd.cli import main
     from ocrmd.commands import benchmark
 
     workspace = benchmark_options.output.parent
-    omni = {"status": "ready", "local_path": benchmark_options.dataset.name}
-    casia = {"status": "ready", "local_path": "casia-lines"}
-    manifest = (
-        {"schema_version": 1, "dataset": omni, "casia": casia}
-        if schema_version == 1
-        else {"schema_version": 2, "datasets": [{**casia, "name": "casia"}, {**omni, "name": "omnidocbench"}]}
-    )
-    (workspace / "init.json").write_text(json.dumps(manifest))
+    omni = {"kind": "dataset", "platform": "hf", "status": "ready", "local_path": benchmark_options.dataset.name}
+    casia = {"kind": "dataset", "platform": "hf", "status": "ready", "local_path": "casia-lines"}
+    records = [("omnidocbench", omni), ("casia", casia)]
+    if reverse_order:
+        records.reverse()
+    (workspace / "lock.json").write_text(json.dumps({"schema_version": 4, "resources": dict(records)}))
     monkeypatch.setattr(benchmark, "select_model", lambda *args, **kwargs: benchmark_options.model)
 
     def fake_evaluate(options):

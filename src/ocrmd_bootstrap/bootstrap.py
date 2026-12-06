@@ -12,7 +12,7 @@ from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
 from ocrmd_bootstrap.config import MANIFEST_NAME, InitOptions, ResourceSpec, validate_options
 from ocrmd_bootstrap.errors import InitError
-from ocrmd_bootstrap.files import check_model_files, safe_file_path
+from ocrmd_bootstrap.files import check_model_files, resource_directory, safe_file_path
 from ocrmd_bootstrap.manifest import load_manifest, resource_record, save_manifest
 
 
@@ -35,7 +35,7 @@ def verify_source(directory: Path, resource: ResourceSpec) -> None:
     if not (directory / ".git").is_dir():
         raise InitError(f"{directory} 已存在但不是独立 Git 仓库")
     origin = run_command(["git", "remote", "get-url", "origin"], cwd=directory)
-    source = resource.source.removesuffix(".git")
+    source = resource.repository.removesuffix(".git")
     valid_origins = {source, source + ".git"}
     if source.startswith("https://github.com/"):
         valid_origins.add("git@github.com:" + source.removeprefix("https://github.com/") + ".git")
@@ -50,31 +50,36 @@ def verify_source(directory: Path, resource: ResourceSpec) -> None:
 
 def prepare_source(options: InitOptions, workspace: Path, manifest: dict, resource: ResourceSpec) -> None:
     """从配置的 Git 来源获取固定提交，不运行仓库中的代码。"""
-    directory = safe_file_path(workspace, f"sources/{resource.name}/{resource.revision}")
+    directory = resource_directory(workspace, resource, resource.revision, manifest)
     if directory.exists():
         verify_source(directory, resource)
         print(f"复用源码：{directory}", flush=True)
     else:
-        github = resource.source.startswith("https://github.com/")
-        required = ("git", "gh") if github else ("git",)
+        required = ("git", "gh")
         if any(shutil.which(name) is None for name in required):
             raise InitError(f"源码同步需要 {'、'.join(required)}，请安装后重试")
         directory.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".clone-", dir=directory.parent) as temporary:
             checkout = Path(temporary) / "repo"
-            command = (
-                ["gh", "repo", "clone", resource.source, str(checkout), "--", "--filter=blob:none", "--no-checkout"]
-                if github
-                else ["git", "clone", "--filter=blob:none", "--no-checkout", resource.source, str(checkout)]
-            )
+            command = [
+                "gh",
+                "repo",
+                "clone",
+                resource.repository,
+                str(checkout),
+                "--",
+                "--filter=blob:none",
+                "--no-checkout",
+            ]
             run_command(command)
             run_command(["git", "checkout", "--detach", resource.revision], cwd=checkout)
             verify_source(checkout, resource)
             checkout.rename(directory)
     manifest["resources"][resource.name] = {
+        "platform": resource.platform,
         "kind": resource.kind,
         "strategy": resource.strategy,
-        "repository": resource.source,
+        "repository": resource.repository,
         "requested_revision": resource.revision,
         "resolved_revision": resource.revision,
         "local_path": directory.relative_to(workspace).as_posix(),
@@ -85,12 +90,7 @@ def prepare_source(options: InitOptions, workspace: Path, manifest: dict, resour
 
 def resolve_hub(options: InitOptions, resource: ResourceSpec, old: dict, *, inventory: bool = False):
     """已有匹配请求始终复用解析的 SHA，重试不追踪移动分支。"""
-    reuse = (
-        old.get("repo_id") == resource.source
-        and old.get("requested_revision") == resource.revision
-        and old.get("kind") == resource.kind
-        and old.get("strategy") == resource.strategy
-    )
+    reuse = resource.matches_record(old) and old.get("requested_revision") == resource.revision
     revision = old.get("resolved_revision") if reuse else None
     files = old.get("files") if reuse and old.get("allow_patterns", []) == list(resource.allow_patterns) else None
     if not reuse or (inventory and not files):
@@ -119,7 +119,7 @@ def prepare_hub_snapshot(options: InitOptions, workspace: Path, manifest: dict, 
     revision, files = resolve_hub(options, resource, old, inventory=True)
     if not isinstance(files, list) or not files:
         raise InitError(f"{resource.name} 没有匹配的资源文件")
-    directory = safe_file_path(workspace, f"{resource.kind}s/{resource.source}/{revision}")
+    directory = resource_directory(workspace, resource, revision, manifest)
     for item in files:
         if (
             not isinstance(item, dict)
@@ -130,6 +130,7 @@ def prepare_hub_snapshot(options: InitOptions, workspace: Path, manifest: dict, 
             raise InitError(f"{resource.name} 的文件清单格式错误")
         safe_file_path(directory, item["path"])
     record = {
+        "platform": resource.platform,
         "kind": resource.kind,
         "strategy": resource.strategy,
         "repo_id": resource.source,
@@ -189,14 +190,21 @@ def prepare_lines(options: InitOptions, workspace: Path, manifest: dict, resourc
     export_lines(options, workspace, manifest, resource, revision)
 
 
-STRATEGIES = {"git": prepare_source, "hub": prepare_hub_snapshot, "parquet_lines": prepare_lines}
+STRATEGIES = {
+    ("gh", "git"): prepare_source,
+    ("hf", "snapshot"): prepare_hub_snapshot,
+    ("hf", "parquet_lines"): prepare_lines,
+}
 
 
 def show_plan(options: InitOptions) -> None:
     """展示计划；体积来自目录提示，不联网估算实际传输字节数。"""
     print(f"资源目录：{options.workspace.expanduser().resolve()}")
     for resource in options.resources:
-        print(f"- {resource.name} [{resource.kind}/{resource.strategy}] {resource.source}@{resource.revision}")
+        print(
+            f"- {resource.name} [{resource.platform}/{resource.kind}/{resource.strategy}] "
+            f"{resource.source}@{resource.revision}"
+        )
         print(f"  {resource.description}\n  体积提示：{resource.size_hint}")
         if resource.strategy == "parquet_lines":
             print(f"  导出：{'完整 split（不缩减已有数据）' if options.full else resource.limits}")
@@ -204,7 +212,7 @@ def show_plan(options: InitOptions) -> None:
 
 
 def initialize(options: InitOptions) -> None:
-    """校验完整计划，在互斥锁内迁移清单并逐项同步，失败保留已完成资源。"""
+    """校验完整计划，在互斥锁内逐项同步，失败保留已完成资源，不执行迁移。"""
     validate_options(options)
     show_plan(options)
     if options.dry_run:
@@ -217,7 +225,7 @@ def initialize(options: InitOptions) -> None:
             manifest = load_manifest(workspace)
             save_manifest(workspace, manifest)
             for resource in options.resources:
-                STRATEGIES[resource.strategy](options, workspace, manifest, resource)
+                STRATEGIES[(resource.platform, resource.strategy)](options, workspace, manifest, resource)
     except Timeout as exc:
         raise InitError(f"另一个资源同步进程正在使用 {workspace}") from exc
     print(f"资源同步完成。资源记录：{workspace / MANIFEST_NAME}", flush=True)

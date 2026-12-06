@@ -15,12 +15,12 @@ def display_catalog(catalog: dict[str, ResourceSpec], options: InitOptions) -> N
         record = resource_record(manifest, resource.name)
         state = record.get("status", "未登记")
         if record and (
-            record.get("repo_id", record.get("repository")) != resource.source
+            not resource.matches_record(record)
             or record.get("requested_revision", record.get("resolved_revision")) != resource.revision
         ):
             state = "配置已变化"
         mode = f" / {record['mode']}" if record.get("mode") else ""
-        print(f"{number}. {resource.name} [{resource.kind}] {state}{mode}")
+        print(f"{number}. {resource.name} [{resource.platform}/{resource.kind}/{resource.strategy}] {state}{mode}")
         print(f"   {resource.description}\n   {resource.size_hint}")
         print(f"   {resource.source}@{resource.revision}")
 

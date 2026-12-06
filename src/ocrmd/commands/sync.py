@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ocrmd.command import Argument, Command, positive_int
-from ocrmd_bootstrap import InitError, InitOptions, initialize, load_catalog, migrate_manifest
+from ocrmd_bootstrap import InitError, InitOptions, initialize, load_catalog
 from ocrmd_bootstrap.config import validate_options
 from ocrmd_bootstrap.interactive import choose_resources, confirm_plan, display_catalog
 
@@ -52,17 +52,6 @@ def _selection(args, catalog):
 def run(args: argparse.Namespace) -> int:
     """无选择时使用终端交互；非终端必须明确指定资源，不隐式下载。"""
     try:
-        if args.migrate_lock:
-            if args.list or args.resources or args.all or args.interactive:
-                raise InitError("--migrate-lock 不与资源选择或列表操作混用")
-            if args.dry_run:
-                from ocrmd_bootstrap import load_manifest
-
-                load_manifest(args.workspace.expanduser().resolve())
-                print("仅预览锁文件迁移；未写入文件、未联网。")
-            else:
-                print(f"资源清单已迁移：{migrate_manifest(args.workspace)}")
-            return 0
         catalog = _catalog(args)
         options = InitOptions(
             workspace=args.workspace,
@@ -118,10 +107,9 @@ SYNC_COMMAND = Command(
         Argument(("--revision",), {"action": "append", "metavar": "NAME=REV", "help": "覆盖具名资源版本，可重复"}),
         Argument(("--limit",), {"action": "append", "metavar": "NAME:SPLIT=N", "help": "覆盖行图 split 上限，可重复"}),
         Argument(("--full",), {"action": "store_true", "help": "对所选行图数据导出完整 split"}),
-        Argument(("--migrate-lock",), {"action": "store_true", "help": "仅将旧清单迁移到 lock.json，不下载资源"}),
         Argument(
             ("--endpoint",),
-            {"help": "Hub 下载端点（默认 HF_ENDPOINT 或官方站点）"},
+            {"help": "Hub 下载端点"},
             default_factory=lambda: os.environ.get("HF_ENDPOINT", "https://huggingface.co"),
         ),
         Argument(("--max-workers",), {"type": positive_int, "default": 4, "help": "Hub 快照并发文件数（默认 4）"}),

@@ -12,6 +12,7 @@ uv sync --locked --extra inference        # 需要推理、评测时安装推理
 uv run --no-sync ocrmd --help
 uv run --no-sync ocrmd --version
 uv run --no-sync ocrmd sync --help
+uv run --no-sync ocrmd migrate --help
 uv run --no-sync ocrmd infer --help
 uv run --no-sync ocrmd benchmark --help
 ```
@@ -34,7 +35,7 @@ uv run --no-sync ocrmd infer notes.jpg --device cpu
 
 `ocrmd sync` 从资源目录中选择模型、数据集及上游源码。无选择参数时进入终端交互：展示名称、用途、体积提示和本地锁记录，输入序号或名称多选，确认计划后执行；默认不选择任何资源，回车、EOF 或拒绝确认均不写文件。状态展示不代表文件已经校验，实际校验发生在同步阶段。
 
-资源同步只需基础依赖，不需要 PyTorch；GitHub 源码使用 `gh` 与 `git`，其他 HTTPS Git 来源使用 `git`。不会执行下载仓库中的代码。
+资源同步只需基础依赖，不需要 PyTorch；当前支持 `gh`（GitHub）和 `hf`（Hugging Face），GitHub 源码使用 `gh` 与 `git`。不会执行下载仓库中的代码。
 
 ```bash
 uv sync --locked
@@ -47,7 +48,8 @@ uv run --no-sync ocrmd sync --all                        # 明确下载全部登
 uv run --no-sync ocrmd sync --catalog resources.local.toml --resources notes
 uv run --no-sync ocrmd sync --resources casia --limit casia:train=100 --limit casia:test=20
 uv run --no-sync ocrmd sync --resources omnidocbench --dry-run
-uv run --no-sync ocrmd sync --migrate-lock               # 仅迁移旧清单，无资源下载
+uv run --no-sync ocrmd migrate --dry-run                # 预检旧清单及目录迁移，不写盘
+uv run --no-sync ocrmd migrate                          # 离线迁移清单与已有资源目录
 ```
 
 已有 CUDA/CPU 专用环境使用 `--no-sync`，避免重新安装项目默认推理依赖。模块入口 `python -m ocrmd` 提供相同功能。
@@ -67,9 +69,8 @@ uv run --no-sync ocrmd sync --migrate-lock               # 仅迁移旧清单，
 | `--endpoint URL` | Hub 下载端点，默认 `HF_ENDPOINT` 或官方站点 |
 | `--max-workers N` | Hub 快照文件下载并发数，默认 4；不用于 parquet 行图导出 |
 | `--dry-run` | 预览所选计划，不联网或写盘；无选择时预览全部，不实际下载 |
-| `--migrate-lock` | 单独迁移清单，不下载、移动或验证资源文件 |
 
-非终端环境无资源选择时返回错误，不读取管道答案、不默认下载全部。`--resources` 与 `--all` 互斥。资源选择、版本和行数统一使用具名参数，不再保留旧的类别选择、模型/数据集专用 revision 或 CASIA 专用参数；修改来源仓库使用 `--catalog`。旧清单与已下载资源的迁移、复用不受影响。
+非终端环境无资源选择时返回错误，不读取管道答案、不默认下载全部。`--resources` 与 `--all` 互斥。资源选择、版本和行数统一使用具名参数，不再保留旧的类别选择、模型/数据集专用 revision 或 CASIA 专用参数；修改来源仓库使用 `--catalog`。旧清单与已有资源必须先执行独立的 `migrate`，不再支持 `sync --migrate-lock` 或其他入口的隐式迁移。
 
 认证使用 Hub 登录状态或 `HF_TOKEN`，端点不接受嵌入凭据；锁文件不保存 token。体积提示来自资源目录，不是精确下载量或空间配额；未知大小不会显示为零。
 
@@ -78,12 +79,13 @@ uv run --no-sync ocrmd sync --migrate-lock               # 仅迁移旧清单，
 内置目录为 [resources.toml](../src/ocrmd_bootstrap/resources.toml)，通过 `--catalog` 加载项目外的扩展目录也可登记资源。资源无最小体积限制；新增同类资源无需修改 CLI、清单结构或下载分派代码。以下为占位仓库示例，使用前替换来源：
 
 ```toml
-schema_version = 1
+schema_version = 2
 
 [[resources]]
 name = "notes"
+platform = "hf"
 kind = "dataset"
-strategy = "hub"
+strategy = "snapshot"
 source = "your-org/handwritten-notes"
 revision = "main"
 description = "人工核验的页图与 Markdown 配对"
@@ -91,11 +93,15 @@ size_hint = "待核对上游体积"
 allow_patterns = ["images/**", "labels.jsonl"]
 ```
 
-| 下载方式 | 配置与边界 |
+| 平台与下载方式 | 配置与边界 |
 | --- | --- |
-| `hub` | `kind = "model"` 或 `"dataset"`；`source` 为 Hub 仓库；省略 `allow_patterns` 下载完整快照，指定时只下载匹配文件；零匹配报错 |
-| `git` | `kind = "source"`；`source` 为无凭据的 HTTPS Git 地址；固定完整 SHA；不自动切换或覆盖脏工作区 |
-| `parquet_lines` | `kind = "dataset"`；`source` 为 Hub 仓库；`splits = { train = "data/train.parquet" }` 和 `limits = { train = 8000 }`；每个 split 对应一个 parquet 文件；默认列名为 `image`、`text`，可用 `image_column`、`text_column` 覆盖 |
+| `hf + snapshot` | `kind = "model"` 或 `"dataset"`；`source` 为 `namespace/name`；省略 `allow_patterns` 下载完整快照，指定时只下载匹配文件；零匹配报错 |
+| `gh + git` | `kind = "source"`；`source` 为 `owner/repo`（如 `allenai/olmocr`），不包含 URL 或 `.git` 后缀；固定完整 SHA；不自动切换或覆盖脏工作区 |
+| `hf + parquet_lines` | `kind = "dataset"`；`source` 为 `namespace/name`；`splits = { train = "data/train.parquet" }` 和 `limits = { train = 8000 }`；每个 split 对应一个 parquet 文件；默认列名为 `image`、`text`，可用 `image_column`、`text_column` 覆盖 |
+
+`platform` 决定平台身份，`strategy` 决定下载或导出方式，按二者组合分派；`kind` 描述资源用途，不参与目录命名。资源目录统一为 `<workspace>/<platform>/<namespace>/<name>/<解析 SHA>/`。不支持的组合在联网前拒绝；不同类别或策略不能共用同一物理目录，应使用不同 workspace。
+
+旧扩展 TOML 需手动改为 `schema_version = 2`，增加 `platform`，将 `hub` 改为 `snapshot`、GitHub URL 改为 `owner/repo`；`migrate` 只处理锁文件及资源目录，不修改用户配置文件。
 
 行图策略支持二进制图片列，或含 `bytes` 的图片结构列；文本列必须为字符串。不支持仅外部图片路径、任意压缩包或任意配置脚本，新的传输格式需增加明确的下载策略。CASIA 是该策略的一项内置配置，不再有专用下载分支。
 
@@ -106,20 +112,20 @@ allow_patterns = ["images/**", "labels.jsonl"]
 ```text
 .ocrmd/
 ├── lock.json
-├── init.json.bak                       # 首次从旧清单迁移时保留
+├── init.json.bak / lock.json.bak        # 对应迁移前清单的原始备份
 ├── .init.lock                         # 跨版本共用的进程互斥锁
-├── models/<Hub 仓库>/<解析提交>/
-├── datasets/<Hub 仓库>/<解析提交>/
+├── hf/<组织或作者>/<仓库或模型>/<解析提交>/
 │   ├── images/<split>/*.png            # 行图策略产物
 │   ├── labels.tsv
 │   └── meta.json
-└── sources/<资源名>/<固定提交>/
+└── gh/<组织或作者>/<仓库>/<固定提交>/
 ```
 
-`lock.json` 为 `schema_version: 3`，统一使用 `resources` 对象按资源名称登记来源、请求版本、解析 SHA、目录、策略、类别和状态。快照保存文件清单及筛选条件；行图保存导出配置、上限、计数和已知实际 split 行数。
+`lock.json` 为 `schema_version: 4`，统一使用 `resources` 对象按资源名称登记平台、来源、请求版本、解析 SHA、目录、策略、类别和状态。快照保存文件清单及筛选条件；行图保存导出配置、上限、计数和已知实际 split 行数。
 
-- 无新锁时，读取 v1 或 v2 的 `init.json` 并在内存升级；旧 `model`、`source` 分别映射为 `ovisocr3`、`olmocr`，数据集保留原名称。已有版本、路径、状态、自定义字段及未选择资源均保留，不移动下载目录。
-- 同步或 `--migrate-lock` 在互斥锁内先原子提交新锁，再将旧清单改名为 `init.json.bak`。新锁提交失败时原清单仍在；备份不覆盖，旧清单与既有备份同时存在时停止并要求整理。推理、评测、列表及预览只读，不触发磁盘迁移。
+- 普通读取只接受 v4，遇到旧清单提示执行 `ocrmd migrate --workspace DIR`。该命令集中处理 v1/v2 `init.json` 和 v3 `lock.json`：旧 `model`、`source` 分别映射为 `ovisocr3`、`olmocr`，数据集保留原名称；解析平台并规范化策略，将清单登记的资源目录移动到新布局，更新 `local_path`。不扫描或移动未登记的历史目录，不重新解析版本、不联网、不下载。
+- `migrate --dry-run` 预检并打印计划，不创建锁、备份或目录。实际迁移在 `.init.lock` 内预检所有资源，拒绝目标已存在、不同资源目标冲突、路径越界、嵌套或链接；缺少仓库身份或解析 SHA 时停止。源目录已缺失的记录只更新路径，不凭空生成文件；资源完整性仍由同步校验。
+- 移动前保存原始清单为同名 `.bak`；不同内容的备份不覆盖，同内容备份允许失败后重试。目录移动完成后原子提交 v4 清单；普通异常或键盘中断时回滚已完成移动，保留备份。成功迁移旧 `init.json` 后删除原文件，其内容可从备份恢复。进程强杀或断电不属于异常回滚保证，需结合备份及实际目录恢复后重试。已是 v4 时重复迁移不做修改。
 - 新锁存在时优先使用它；损坏或未知版本的新锁报错，不回退旧记录覆盖新状态。升级为单向操作，旧程序不能读取新锁；不要用旧版本继续操作同一资源目录。
 - Hub 分支/标签首次解析后复用同一 SHA；重试不追踪分支。更改筛选规则时重新获取固定 SHA 的文件清单；显式修改 revision 可选择另一版本，历史目录不删除。
 - 快照复用前检查文件存在性及大小，损坏时重新获取；这不是内容哈希验证。Git 来源检查 origin、提交及工作区，保留用户修改。
@@ -146,7 +152,7 @@ uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
 | `--model DIR` | 完整本地模型或 checkpoint；省略时使用资源锁中的 `ovisocr3` |
 | `--task NAME` | 默认 `文档转 Markdown`，含空格的任务名须加引号 |
 | `-o/--output DIR` | 新结果目录；省略时自动创建于 `<workspace>/runs/`，拒绝覆盖已有目录 |
-| `--workspace DIR` | 默认 `.ocrmd`；读取新锁或兼容旧清单 |
+| `--workspace DIR` | 默认 `.ocrmd`；读取 v4 锁文件，旧资源先执行 `migrate` |
 | `--device auto/cpu/cuda/mps` | 默认 `auto`，依次选择 CUDA、MPS、CPU；显式请求不可用设备时报错 |
 | `--max-new-tokens N` | 默认 4096，必须大于零；到达上限保留已有输出并报告部分完成 |
 | `--min-pixels N` | 默认 200704（448 × 448），不得小于 1024 |
@@ -205,7 +211,7 @@ CASIA 导出的 TSV 不能直接作为 benchmark 输入。采用自有完整模�
 
 - 无终端运行 `sync`：使用 `--resources NAME ...` 或 `--all`，不要仅传 `--yes`。
 - 资源损坏或下载中断：重跑相同选择，复用已解析版本；不要手动把锁记录改成 `ready`。
-- 清单尚未迁移：可直接使用新命令同步，或单独执行 `sync --migrate-lock`；不要用旧版本程序操作升级后的同一目录。
+- 清单尚未迁移：先执行 `migrate --dry-run` 检查，再执行 `migrate`；不要用旧版本程序操作升级后的同一目录。
 - 推理或评测输出目录已存在：省略 `-o` 自动创建，或指定另一新目录。
 - 自定义 checkpoint 缺少提示词：单页推理先同步基座；评测可显式提供固定 `--prompt`。
 - 短输出返回 3：检查运行元数据，按需要提高 token 预算；不能将部分输出当作完整结果。

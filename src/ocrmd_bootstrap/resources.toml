@@ -1,19 +1,20 @@
-# 新增同类资源只需登记条目；体积是提示，不是下载配额或精确估算。
-schema_version = 1
+schema_version = 2
 
 [[resources]]
 name = "olmocr"
+platform = "gh"
 kind = "source"
 strategy = "git"
-source = "https://github.com/allenai/olmocr.git"
+source = "allenai/olmocr"
 revision = "f7cfe4c22098b154c76b6ec950d1c0a464eecf8d"
 description = "olmOCR 上游源码，供训练与推理适配参考"
 size_hint = "未知；过滤克隆后检出固定提交"
 
 [[resources]]
 name = "ovisocr3"
+platform = "hf"
 kind = "model"
-strategy = "hub"
+strategy = "snapshot"
 source = "ATH-MaaS/OvisOCR3"
 revision = "main"
 description = "原始 OCR 基座模型；首次解析后锁定实际提交"
@@ -21,8 +22,9 @@ size_hint = "约 1.61 GiB（历史快照）；实际大小随所选版本变化"
 
 [[resources]]
 name = "omnidocbench"
+platform = "hf"
 kind = "dataset"
-strategy = "hub"
+strategy = "snapshot"
 source = "opendatalab/OmniDocBench"
 revision = "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec"
 description = "完整官方评测集；benchmark 默认选其中中文笔记"
@@ -30,6 +32,7 @@ size_hint = "约 1.44 GiB，1,662 个文件"
 
 [[resources]]
 name = "casia"
+platform = "hf"
 kind = "dataset"
 strategy = "parquet_lines"
 source = "Teklia/CASIA-HWDB2-line"

@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from ocrmd.cli import main
-from ocrmd_bootstrap import InitError, InitOptions, bootstrap, initialize, lines, load_catalog
+from ocrmd_bootstrap import InitError, InitOptions, bootstrap, initialize, lines, load_catalog, migrate_resources
 from ocrmd_bootstrap import manifest as manifests
 
 MODEL_SHA = "a" * 40
@@ -85,6 +85,7 @@ def test_snapshot_is_pinned_and_second_run_is_offline(tmp_path, model_service, n
     initialize(opts)
     assert record(tmp_path, name)["status"] == "ready"
     assert record(tmp_path, name)["resolved_revision"] == MODEL_SHA
+    assert record(tmp_path, name)["local_path"] == f"hf/{CATALOG[name].source}/{MODEL_SHA}"
     assert download.call_args.kwargs["revision"] == MODEL_SHA
     assert download.call_args.kwargs["endpoint"] == opts.endpoint
     assert download.call_args.kwargs["repo_type"] == CATALOG[name].kind
@@ -167,7 +168,7 @@ def source_repo(tmp_path, monkeypatch):
         if command[:3] == ["gh", "repo", "clone"]:
             clones.append(command)
             original_run(["git", "clone", "--no-checkout", str(upstream), command[4]])
-            git(Path(command[4]), "remote", "set-url", "origin", resource.source)
+            git(Path(command[4]), "remote", "set-url", "origin", resource.repository)
             return ""
         return original_run(command, **kwargs)
 
@@ -180,8 +181,19 @@ def test_source_checkout_reuse_and_dirty_protection(source_repo):
     opts, clones = source_repo
     initialize(opts)
     checkout = opts.workspace / record(opts.workspace, "olmocr")["local_path"]
+    assert checkout == opts.workspace / "gh/allenai/olmocr" / opts.resources[0].revision
     assert git(checkout, "rev-parse", "HEAD") == opts.resources[0].revision
     assert git(checkout, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+    legacy = opts.workspace / "sources/olmocr" / opts.resources[0].revision
+    legacy.parent.mkdir(parents=True)
+    checkout.rename(legacy)
+    manifest = manifests.load_manifest(opts.workspace)
+    manifest["schema_version"] = 3
+    manifest["resources"]["olmocr"].pop("platform")
+    manifest["resources"]["olmocr"]["local_path"] = legacy.relative_to(opts.workspace).as_posix()
+    (opts.workspace / "lock.json").write_text(json.dumps(manifest))
+    migrate_resources(opts.workspace)
+    assert not legacy.exists()
     initialize(opts)
     assert len(clones) == 1
     (checkout / "sample.txt").write_text("用户修改\n")
@@ -219,49 +231,111 @@ def test_all_resources_resume_after_dataset_failure(source_repo, model_service):
     assert record(opts.workspace, "casia")["status"] == "ready"
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_migration_preserves_records_and_retries_pinned_download(tmp_path, model_service, version):
     api, download, _ = model_service
-    model = {"status": "ready", "local_path": "models/saved", "custom": {"retain": True}}
-    source = {"status": "ready", "local_path": "sources/saved"}
-    casia = {"status": "downloading", "local_path": "datasets/casia", "counts": {"train": 50}}
+    model = {
+        "repo_id": CATALOG["ovisocr3"].source,
+        "resolved_revision": MODEL_SHA,
+        "requested_revision": "main",
+        "status": "ready",
+        "local_path": "models/saved",
+        "custom": {"retain": True},
+    }
+    source = {
+        "repository": CATALOG["olmocr"].repository,
+        "resolved_revision": CATALOG["olmocr"].revision,
+        "status": "ready",
+        "local_path": "sources/saved",
+    }
+    casia = {
+        "repo_id": CATALOG["casia"].source,
+        "resolved_revision": MODEL_SHA,
+        "status": "downloading",
+        "local_path": "datasets/casia",
+        "counts": {"train": 50},
+        "export_spec": {"splits": {"train": "data/train.parquet"}, "image_column": "image", "text_column": "text"},
+    }
     omni = {
         "repo_id": CATALOG["omnidocbench"].source,
         "requested_revision": CATALOG["omnidocbench"].revision,
         "resolved_revision": MODEL_SHA,
         "status": "downloading",
+        "local_path": "datasets/omni",
         "files": [{"path": "model.safetensors", "size": 7}],
     }
     legacy = {"schema_version": version, "model": model, "source": source, "custom_top": [1, 2]}
+    entries = {"ovisocr3": model, "olmocr": source, "casia": casia, "omnidocbench": omni}
     if version == 1:
         legacy.update(dataset=omni, casia=casia)
-    else:
+    elif version == 2:
         legacy["datasets"] = [{**casia, "name": "casia"}, {**omni, "name": "omnidocbench"}]
-    path = tmp_path / "init.json"
+    else:
+        legacy = {
+            "schema_version": 3,
+            "custom_top": [1, 2],
+            "resources": {
+                name: {
+                    **entry,
+                    "kind": CATALOG[name].kind,
+                    "strategy": "hub" if CATALOG[name].strategy == "snapshot" else CATALOG[name].strategy,
+                }
+                for name, entry in entries.items()
+            },
+        }
+    for entry in entries.values():
+        directory = tmp_path / entry["local_path"]
+        directory.mkdir(parents=True)
+        (directory / "keep.bin").write_bytes(b"original")
+    path = tmp_path / ("lock.json" if version == 3 else "init.json")
     original = json.dumps(legacy).encode()
     path.write_bytes(original)
-    loaded = manifests.load_manifest(tmp_path)
-    assert loaded["schema_version"] == 3
-    assert not (tmp_path / "lock.json").exists()
+    with pytest.raises(InitError):
+        manifests.load_manifest(tmp_path)
+    assert main(["sync", "--workspace", str(tmp_path), "--resources", "omnidocbench"]) == 1
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    assert main(["migrate", "--workspace", str(tmp_path), "--dry-run"]) == 0
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
     assert path.read_bytes() == original
+    assert main(["migrate", "--workspace", str(tmp_path)]) == 0
+    saved = manifests.load_manifest(tmp_path)
+    assert saved["schema_version"] == 4
+    for name, expected in entries.items():
+        migrated = saved["resources"][name]
+        assert all(migrated[key] == value for key, value in expected.items() if key != "local_path")
+        target = f"{CATALOG[name].platform}/{CATALOG[name].source}/{expected['resolved_revision']}"
+        assert migrated["local_path"] == target
+        assert (tmp_path / target / "keep.bin").read_bytes() == b"original"
+        assert not (tmp_path / expected["local_path"]).exists()
+    assert saved["custom_top"] == [1, 2]
+    backup = path.with_name(path.name + ".bak")
+    assert backup.read_bytes() == original
+    migrate_resources(tmp_path)
+    assert backup.read_bytes() == original
     api.dataset_info.side_effect = AssertionError("已有版本不应重新解析")
     assert main(["sync", "--workspace", str(tmp_path), "--resources", "omnidocbench"]) == 0
     download.assert_called_once()
-    saved = manifests.load_manifest(tmp_path)
-    for name, expected in (("ovisocr3", model), ("olmocr", source), ("casia", casia)):
-        assert all(saved["resources"][name][key] == value for key, value in expected.items())
-    assert saved["custom_top"] == [1, 2]
-    assert not path.exists()
-    assert (tmp_path / "init.json.bak").read_bytes() == original
-    manifests.migrate_manifest(tmp_path)
-    assert (tmp_path / "init.json.bak").read_bytes() == original
     assert record(tmp_path, "omnidocbench")["resolved_revision"] == MODEL_SHA
 
 
 def test_migration_atomic_failure_and_corrupt_lock_do_not_overwrite_legacy(tmp_path, monkeypatch):
     legacy = tmp_path / "init.json"
-    original = b'{"schema_version":1,"model":{"status":"ready","local_path":"saved"}}'
+    original = json.dumps(
+        {
+            "schema_version": 1,
+            "model": {
+                "status": "ready",
+                "repo_id": CATALOG["ovisocr3"].source,
+                "resolved_revision": MODEL_SHA,
+                "local_path": "saved",
+            },
+        }
+    ).encode()
     legacy.write_bytes(original)
+    directory = tmp_path / "saved"
+    directory.mkdir()
+    (directory / "keep.bin").write_bytes(b"original")
+    target = tmp_path / "hf" / CATALOG["ovisocr3"].source / MODEL_SHA
     original_replace = Path.replace
 
     def failed_replace(path, target):
@@ -272,16 +346,55 @@ def test_migration_atomic_failure_and_corrupt_lock_do_not_overwrite_legacy(tmp_p
     with monkeypatch.context() as patch:
         patch.setattr(Path, "replace", failed_replace)
         with pytest.raises(OSError):
-            manifests.migrate_manifest(tmp_path)
+            migrate_resources(tmp_path)
     assert legacy.read_bytes() == original
+    assert (directory / "keep.bin").read_bytes() == b"original"
+    assert not target.exists()
     assert not (tmp_path / "lock.json").exists()
-    manifests.migrate_manifest(tmp_path)
+    migrate_resources(tmp_path)
+    assert (target / "keep.bin").read_bytes() == b"original"
+    assert not directory.exists()
     (tmp_path / "lock.json").write_text("{broken")
     legacy.write_bytes(original)
     with pytest.raises(InitError):
-        manifests.load_manifest(tmp_path)
+        migrate_resources(tmp_path)
     assert legacy.read_bytes() == original
     assert (tmp_path / "init.json.bak").read_bytes() == original
+
+
+@pytest.mark.parametrize("conflict", ["target", "backup", "escape", "overlap", "kind"])
+def test_migration_preflight_never_moves_conflicting_resources(tmp_path, conflict):
+    entry = {
+        "kind": "model",
+        "strategy": "hub",
+        "repo_id": "example/repo",
+        "resolved_revision": MODEL_SHA,
+        "local_path": "saved",
+        "status": "ready",
+    }
+    data = {"schema_version": 3, "resources": {"one": entry}}
+    directory = tmp_path / "saved"
+    directory.mkdir()
+    (directory / "keep.bin").write_bytes(b"original")
+    if conflict == "target":
+        (tmp_path / "hf/example/repo" / MODEL_SHA).mkdir(parents=True)
+    elif conflict == "backup":
+        (tmp_path / "lock.json.bak").write_bytes(b"existing backup")
+    elif conflict == "escape":
+        entry["local_path"] = "../outside"
+    elif conflict == "overlap":
+        entry["local_path"] = "hf"
+        (tmp_path / "hf").mkdir()
+    else:
+        data["resources"]["two"] = {**entry, "kind": "dataset"}
+    path = tmp_path / "lock.json"
+    original = json.dumps(data).encode()
+    path.write_bytes(original)
+    assert main(["migrate", "--workspace", str(tmp_path)]) == 1
+    assert path.read_bytes() == original
+    assert (directory / "keep.bin").read_bytes() == b"original"
+    if conflict == "backup":
+        assert (tmp_path / "lock.json.bak").read_bytes() == b"existing backup"
 
 
 def test_casia_resume_repairs_missing_images_and_partial_labels(tmp_path, model_service, monkeypatch):

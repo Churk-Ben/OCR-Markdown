@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from ocrmd_bootstrap.config import valid_relative_path
+from ocrmd_bootstrap.config import ResourceSpec, valid_relative_path
 from ocrmd_bootstrap.errors import InitError
 
 
@@ -15,6 +15,21 @@ def safe_file_path(directory: Path, name: str) -> Path:
     if not path.resolve().is_relative_to(directory.resolve()):
         raise InitError("资源路径指向快照目录外部")
     return path
+
+
+def resource_directory(workspace: Path, resource: ResourceSpec, revision: str, manifest: dict) -> Path:
+    """按平台与仓库生成路径，拒绝不同资源或策略共用目录。"""
+    records = manifest["resources"]
+    relative = f"{resource.platform}/{resource.source}/{revision}"
+    directory = safe_file_path(workspace, relative)
+    for record in records.values():
+        if (
+            record.get("local_path")
+            and safe_file_path(workspace, record["local_path"]).resolve() == directory.resolve()
+        ):
+            if not resource.matches_record(record) or record.get("resolved_revision") != revision:
+                raise InitError(f"资源目录已用于另一种资源或下载策略：{directory}")
+    return directory
 
 
 def check_model_files(directory: Path, files: list[dict[str, Any]]) -> bool:
