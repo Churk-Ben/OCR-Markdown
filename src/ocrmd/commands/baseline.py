@@ -1,4 +1,4 @@
-"""多任务识别命令的参数声明与文本输出适配。"""
+"""基线识别命令的参数声明与文本输出适配。"""
 
 import argparse
 import sys
@@ -50,9 +50,9 @@ def run(args: argparse.Namespace) -> int:
     return 0 if result.finish_reason == "eos" else 3
 
 
-OCR_COMMAND = Command(
-    name="ocr",
-    help="使用本地 OvisOCR3 按任务识别单张图片并输出纯文本",
+BASELINE_COMMAND = Command(
+    name="baseline",
+    help="以基座模型按任务识别单张图片，输出纯文本",
     handler=run,
     arguments=(
         Argument(("image",), {"type": Path, "help": "单张图片路径"}),

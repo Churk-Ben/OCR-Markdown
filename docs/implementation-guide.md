@@ -449,7 +449,7 @@ uv build
 3. 将对象加入 `COMMANDS`；需要分组时将多个命令放入父命令的 `subcommands`。
 4. 在处理函数中转换业务配置并处理该模块的异常，顶层入口直接返回处理函数的退出码。
 
-当前注册 `init`、`infer` 与 `ocr`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
+当前注册 `init`、`infer` 与 `baseline`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
 
 ## 15. 单张图片推理（已实现）
 
@@ -525,16 +525,16 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 
 真实模型 CPU 推理和打包验收见 [变更文档](CHANGELOG.md)。这些实测验证单张图片执行链路，不代替手写笔记测试集的准确性、结构和完整性评测。
 
-### 15.4 多任务识别命令（已实现）
+### 15.4 基线识别命令（已实现）
 
-`ocrmd ocr` 复用同一推理后端，按 `prompts/<task>.txt` 选择官方提示词，只输出纯文本，不创建结果目录。
+`ocrmd baseline` 直接使用基座模型的原生能力：复用同一推理后端，按 `prompts/<task>.txt` 选择官方提示词，只输出纯文本，不创建结果目录，也不经过 Markdown 重建与规范化。它与 `infer` 按产物区分——`baseline` 交付文本，`infer` 交付带溯源的结果目录。
 
 ```bash
 # 默认任务为文字识别，结果写入标准输出
-uv run --no-sync ocrmd ocr page.png
+uv run --no-sync ocrmd baseline page.png
 
 # 选择任务并保存为 UTF-8 文件
-uv run --no-sync ocrmd ocr page.png --task 公式识别 -o formula.txt
+uv run --no-sync ocrmd baseline page.png --task 公式识别 -o formula.txt
 ```
 
 | 参数 | 行为 |
