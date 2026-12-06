@@ -2,6 +2,23 @@
 
 ## 2026-12-06
 
+### 统一模型推理入口与批量基线评测
+
+- `infer` 新增 `--model` 选择完整本地 checkpoint，默认使用初始化模型；将原 `baseline` 的七种任务迁入 `--task`，默认仍为文档转 Markdown，`-o` 统一表示新结果目录。移除旧命令及重复识别管线，共用 EXIF 校正、白底 RGB、像素预算和运行记录，保留 CPU/CUDA/MPS 设备行为。
+- 本地模型对权重、根目录 JSON 和模板计算 SHA-256 身份；checkpoint 缺少 prompts 时，单页推理复用初始化原始模型的任务提示词。当前只支持 OvisOCR3/qwen3_5 完整模型导出，不直接加载 LoRA adapter。
+- 新增 `benchmark`，必须在 `--baseline` 与 `--model` 中二选一；支持 OmniDocBench 目录、自备参考 Markdown JSONL、固定提示词、确定性样本上限和同协议报告比较。默认固定基座提示词，整次运行只加载一次模型。
+- 新增并列包 `ocrmd_evaluation`，负责读取样本、序列编辑距离、批量编排和原子报告更新，通过 `BenchmarkOptions`、`evaluate`、`load_samples` 提供接口；依赖 `ocrmd_inference`，不依赖 CLI/初始化清单，已纳入根项目构建列表，无新增第三方依赖。
+- 默认选取固定 OmniDocBench 中 70 页简体中文笔记，按官方块序号拼接 text/latex/html。报告明确这是初步字符序列回归指标，不是官方总分或 handwriting 标签子集；序列 CER、平均归一化编辑距离、精确匹配率及完整完成率分别报告。失败按空预测计分、截断按已有输出计分，均保留分母；中断保留已完成样本，不生成最终分数。
+- 同步[实施指导](../implementation-guide.md)的模型选择、任务迁移、评测接口、数据格式、指标定义、职责边界与限制。README 和 AGENTS 未修改。
+
+### 推理与评测入口验收
+
+- 27 项测试通过；新增针对 checkpoint 提示词回退和身份变化、多页失败/截断计分、报告协议一致性、中断保留、官方标注筛选排序和路径限制的模拟验证，并扩展既有后端测试确认模型仅加载一次。不新增普通参数枚举或展示文案断言。
+- Ruff 检查与格式检查、CLI 帮助和参数互斥检查通过；`uv lock --check`、源码包/wheel 构建、文档相对链接与 `git diff --check` 通过，wheel 包含评测包，不包含已移除的 baseline/recognition 模块。
+- 本机 CPU 离线实测：固定原模型的两页 benchmark，像素预算 200704、每页上限 8 tokens，两页均记录 partial/length，CLI 返回 3。首张加载与预处理约 1.54 秒，次张约 0.02 秒，确认模型复用；这些耗时只用于功能验证，不是性能基准。
+- 将同一原模型目录作为显式 `--model` 再运行两页并对比报告，两项编辑距离指标差值均为 0；另以 `infer --model ... --task 公式识别 --max-new-tokens 2` 验证文本任务落盘和截断状态，返回 3。实测产物位于 `.ocrmd/validation/`，不纳入 Git。
+- 未运行全部 70 页正式基线、真实微调 checkpoint、CUDA/MPS 或官方评分器；短输出冒烟分数不得作为模型质量结论。尚不支持 LoRA adapter 直接加载、断点续跑及结构指标。
+
 ### 按 Git author 拆分变更记录
 
 - 更新 [AGENTS.md](../../AGENTS.md)，将变更说明和验收记录改为写入 `docs/CHANGELOG/<name>.log.md`；明确 author 取名、文件名兼容、日期顺序及只维护本人日志的约定，不新增共享索引。

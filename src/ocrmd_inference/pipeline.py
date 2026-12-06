@@ -13,6 +13,8 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from ocrmd_inference.tasks import DEFAULT_TASK, TASKS
+
 
 class InferenceError(Exception):
     """推理输入、运行环境或执行结果无法满足要求。"""
@@ -25,6 +27,7 @@ class ModelSpec:
     directory: Path
     repo_id: str
     revision: str
+    prompt_directory: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,8 @@ class InferenceOptions:
     max_new_tokens: int = 4096
     min_pixels: int = 448 * 448
     max_pixels: int = 2880 * 2880
+    task: str = DEFAULT_TASK
+    prompt_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -116,8 +121,10 @@ def _save_crops(text: str, image, output: Path) -> tuple[list[str], list[dict[st
     return saved, issues
 
 
-def infer(options: InferenceOptions) -> InferenceResult:
+def infer(options: InferenceOptions, *, generator=None) -> InferenceResult:
     """在新目录中保存单页推理结果；异常和中断保留已有产物与失败状态。"""
+    if options.task not in TASKS:
+        raise InferenceError(f"不支持的任务：{options.task}")
     if options.device not in {"auto", "cpu", "cuda", "mps"}:
         raise InferenceError("设备必须为 auto、cpu、cuda 或 mps")
     if options.max_new_tokens < 1 or options.min_pixels < 1024 or options.max_pixels < options.min_pixels:
@@ -164,26 +171,38 @@ def infer(options: InferenceOptions) -> InferenceResult:
         config = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
         if config.get("model_type") != "qwen3_5":
             raise InferenceError("当前推理适配仅支持 OvisOCR3 的 qwen3_5 架构")
-        prompt = (model_path / "prompts/document_markdown.txt").read_text(encoding="utf-8")
+        prompt_path = options.prompt_path or (
+            (options.model.prompt_directory or model_path) / "prompts" / f"{TASKS[options.task]}.txt"
+        )
+        prompt = prompt_path.read_text(encoding="utf-8")
         if not prompt.strip():
-            raise InferenceError("模型的 Markdown 提示词为空")
+            raise InferenceError("模型的任务提示词为空")
         (output / "prompt.txt").write_text(prompt, encoding="utf-8")
-        metadata["prompt"] = {"name": "document_markdown", "sha256": hashlib.sha256(prompt.encode()).hexdigest()}
-        template = (model_path / "chat_template.jinja").read_bytes()
-        metadata["model"]["chat_template_sha256"] = hashlib.sha256(template).hexdigest()
+        metadata["prompt"] = {
+            "name": TASKS[options.task],
+            "path": str(prompt_path.resolve()),
+            "sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+        }
+        template_path = model_path / "chat_template.jinja"
+        if template_path.is_file():
+            metadata["model"]["chat_template_sha256"] = hashlib.sha256(template_path.read_bytes()).hexdigest()
         image, metadata["input"] = _prepare_image(image_path)
         image.save(output / "input.png")
         metadata["artifacts"].update(input="input.png", prompt="prompt.txt")
         metadata["timings_seconds"]["prepare"] = perf_counter() - started
         from ocrmd_inference.transformers_backend import generate
 
-        text, generation = generate(image, prompt, model_path, options)
+        text, generation = (generator or generate)(image, prompt, model_path, options)
         metadata["timings_seconds"].update(generation.pop("timings_seconds"))
         metadata["generation"].update(generation)
-        (output / "raw.md").write_text(text, encoding="utf-8")
-        (output / "output.md").write_text(text, encoding="utf-8")
-        metadata["artifacts"].update(raw="raw.md", markdown="output.md")
-        crops, issues = _save_crops(text, image, output)
+        markdown = options.task == DEFAULT_TASK
+        extension = "md" if markdown else "txt"
+        (output / f"raw.{extension}").write_text(text, encoding="utf-8")
+        (output / f"output.{extension}").write_text(text, encoding="utf-8")
+        metadata["artifacts"].update(raw=f"raw.{extension}", output=f"output.{extension}")
+        if markdown:
+            metadata["artifacts"]["markdown"] = "output.md"
+        crops, issues = _save_crops(text, image, output) if markdown else ([], [])
         metadata["artifacts"]["images"] = crops
         metadata["issues"].extend(issues)
         finish_reason = generation["finish_reason"]

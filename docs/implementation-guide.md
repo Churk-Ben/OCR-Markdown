@@ -2,7 +2,7 @@
 
 本文面向 OCR-Markdown 课设的后续设计、实现和实验。项目目标是复用 olmOCR 的训练与推理基础设施，对 OvisOCR3 进行手写笔记领域微调，提高内容识别和结构重建质量。
 
-本文是实施指导，不代表所有规划功能已经完成。当前已实现资源初始化命令 `ocrmd init` 和单张图片推理命令 `ocrmd infer`，支持本地 OvisOCR3 生成、结果保存及状态记录；尚未完成训练和正式效果评测。
+本文是实施指导，不代表所有规划功能已经完成。当前已实现资源初始化 `ocrmd init`、可选择本地模型与任务的单页推理 `ocrmd infer`，以及批量序列评测 `ocrmd benchmark`；支持结果保存、状态记录和同协议报告比较。尚未完成训练、LoRA adapter 直接加载、官方 OmniDocBench 评分或正式效果评测。
 
 ## 1. 要求、建议与证据范围
 
@@ -455,13 +455,13 @@ uv build
 3. 将对象加入 `COMMANDS`；需要分组时将多个命令放入父命令的 `subcommands`。
 4. 在处理函数中转换业务配置并处理该模块的异常，顶层入口直接返回处理函数的退出码。
 
-当前注册 `init`、`infer` 与 `baseline`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
+当前注册 `init`、`infer` 与 `benchmark`；数据、模型检查等命令尚未实现。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
 
 ## 15. 单张图片推理（已实现）
 
 ### 15.1 安装与调用
 
-推理逻辑位于与主包并列的 `src/ocrmd_inference/`，不依赖 CLI；`src/ocrmd/commands/infer.py` 负责读取初始化资源清单和转换参数。两个包统一通过根目录 `pyproject.toml` 构建。库接口为 `infer(InferenceOptions(...))`，模型位置与来源由 `ModelSpec` 显式传入。
+推理逻辑位于与主包并列的 `src/ocrmd_inference/`，不依赖 CLI；`src/ocrmd/commands/infer.py` 负责转换参数，`src/ocrmd/resources.py` 负责选择初始化模型或本地 checkpoint。所有包统一通过根目录 `pyproject.toml` 构建。库接口为 `infer(InferenceOptions(...))`，模型位置与来源由 `ModelSpec` 显式传入。
 
 推理使用 Transformers 后端，锁定 Transformers `5.10.1`、PyTorch `2.11.0` 和 torchvision `0.26.0`。torchvision 是模型 processor 加载所需的依赖。初始化及帮助命令不导入这些推理依赖。
 
@@ -490,15 +490,19 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 | --- | --- |
 | `image` | 单帧图片路径，支持 Pillow 可读取的常见图片；拒绝多帧文件 |
 | `-o/--output DIR` | 新结果目录；省略时在 `<workspace>/runs/` 下创建带时间及随机标识的目录 |
-| `--workspace DIR` | 资源目录，默认 `.ocrmd`；读取 `init.json` 并检查已就绪模型的文件大小与存在性 |
+| `--workspace DIR` | 资源目录，默认 `.ocrmd`；默认模型读取 `init.json` 并检查文件大小与存在性 |
+| `--model DIR` | 完整本地模型或 checkpoint；省略时使用初始化模型 |
+| `--task NAME` | 七个官方任务之一，默认 `文档转 Markdown` |
 | `--device auto/cpu/cuda/mps` | 默认 `auto`，依次优先 CUDA、MPS，否则 CPU；显式请求不可用的设备时失败 |
 | `--max-new-tokens N` | 新生成 token 的上限，默认 4096 |
 | `--min-pixels N` | 处理器最小像素预算，默认 `448 * 448`，不得小于 1024 |
 | `--max-pixels N` | 处理器最大像素预算，默认 `2880 * 2880`，不得小于最小预算 |
 
-处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。首阶段使用官方 `document_markdown` 提示词、非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径尚未经过本机实测；MPS 路径已在本机实测。
+处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。默认使用官方 `document_markdown` 提示词，也可选择其他任务；使用非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径尚未经过本机实测；MPS 路径已在本机实测。
 
-模型和 processor 只从本地加载，禁用远端自定义代码；首次准备资源仍须运行 `init`。本阶段不接入 vLLM、PDF、批量队列或训练。
+模型和 processor 只从本地加载，禁用远端自定义代码。默认资源须先运行 `init`；指定自包含的完整模型目录时不要求初始化清单。checkpoint 须包含 config、权重及 Transformers 所需的 tokenizer/processor；缺少 prompts 目录时复用初始化原始 OvisOCR3 的任务提示词。尚不直接支持 LoRA adapter，请先合并并导出完整模型；不接入 vLLM、PDF、并发队列或训练。
+
+显式本地模型按权重、根目录 JSON 配置和 Jinja 模板计算 SHA-256 指纹，用于区分同一路径下不同 checkpoint；大模型首次选择需读取权重计算哈希。初始化模型沿用已解析的仓库 revision。
 
 ### 15.2 结果、状态与失败语义
 
@@ -511,6 +515,8 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 ├── metadata.json   # 版本、输入哈希、生成设置、耗时、状态及问题
 └── images/         # 有有效图片引用时生成裁剪
 ```
+
+上述目录为默认 Markdown 任务；其他任务保存 `raw.txt` 和 `output.txt`，不解释模型输出为合法 JSON，也不生成图片裁剪。所有任务共用 EXIF 校正、白底 RGB 和处理器像素预算，不再额外缩小到 1536 像素。
 
 图片引用遵循模型的 `images/bbox_left_top_right_bottom.jpg` 格式，按校正方向后的输入图片和 `[0, 1000)` 坐标保存裁剪；每次运行使用独立目录。无效坐标或无法处理的图片引用保留原文并记录问题，不读取模型指定的其他路径，也不下载远程图片。
 
@@ -531,30 +537,73 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 
 真实模型 CPU 推理和打包验收见[各作者变更记录](CHANGELOG/)。这些实测验证单张图片执行链路，不代替手写笔记测试集的准确性、结构和完整性评测。
 
-### 15.4 基线识别命令（已实现）
+### 15.4 模型与任务选择
 
-`ocrmd baseline` 直接使用基座模型的原生能力：复用同一推理后端，按 `prompts/<task>.txt` 选择官方提示词，只输出纯文本，不创建结果目录，也不经过 Markdown 重建与规范化。它与 `infer` 按产物区分——`baseline` 交付文本，`infer` 交付带溯源的结果目录。
+`infer` 是单次模型功能入口；原 `baseline` 命令已移除，任务选择统一到 `infer`。`-o` 始终是新结果目录，不是文本文件。
 
 ```bash
-# 默认任务为文字识别，结果写入标准输出
-uv run --no-sync ocrmd baseline page.png
+# 默认基座模型与 Markdown 任务
+uv run --no-sync ocrmd infer page.png
 
-# 选择任务并保存为 UTF-8 文件
-uv run --no-sync ocrmd baseline page.png --task 公式识别 -o formula.txt
+# 微调后导出的完整模型
+uv run --no-sync ocrmd infer page.png --model experiments/sft/checkpoint-1000
+
+# 选择官方任务，仍保存完整运行记录
+uv run --no-sync ocrmd infer formula.png --task 公式识别 -o .ocrmd/runs/formula-01
+```
+
+任务映射位于 `ocrmd_inference.tasks`，支持文字识别、文档转 Markdown、结构化文档 JSON、版面检测、公式识别、图表解析及信息提取。单页使用 `infer(InferenceOptions(...))`；批量调用可显式传入 `TransformersGenerator`，在同一次运行中复用模型和 processor，没有跨运行全局缓存。
+
+### 15.5 批量评测与基线
+
+`ocrmd benchmark` 必须且只能选择 `--baseline` 或 `--model DIR`。前者选择初始化清单中固定 revision 的 `ATH-MaaS/OvisOCR3`，不下载或猜测新版本；后者选择完整本地 checkpoint。它们使用同一推理链路和评分协议。
+
+```bash
+# 默认评测已初始化 OmniDocBench 中全部简体中文笔记
+uv run --no-sync ocrmd benchmark --baseline
+
+# 先验证两页；小样本或截断结果不能当作正式基线分数
+uv run --no-sync ocrmd benchmark --baseline --limit 2 --device cpu --max-new-tokens 64
+
+# 微调模型评测并比较已有报告；两次运行须采用相同数据、提示词和参数
+uv run --no-sync ocrmd benchmark --model experiments/sft/checkpoint-1000 --compare-to .ocrmd/benchmarks/base/report.json
+
+# 自备参考 Markdown 测试清单
+uv run --no-sync ocrmd benchmark --baseline --dataset testset/samples.jsonl -o .ocrmd/benchmarks/base
 ```
 
 | 参数 | 行为 |
 | --- | --- |
-| `image` | 单帧图片路径 |
-| `--task NAME` | 七个官方任务之一，默认 `文字识别` |
-| `-o/--output FILE` | 保存为 UTF-8 文本文件；省略时写入标准输出 |
-| `--workspace DIR` | 资源目录，默认 `.ocrmd`；与 `infer` 共用 `init.json` 中的模型快照 |
-| `--device auto/cpu/cuda/mps` | 默认 `auto`，依次优先 CUDA、MPS，否则 CPU |
-| `--max-new-tokens N` | 新生成 token 的上限，默认 4096 |
+| `--baseline` / `--model DIR` | 二选一；未选择或同时选择返回 2 |
+| `--dataset PATH` | 默认使用已初始化数据集；可传 OmniDocBench 目录或 JSONL 清单 |
+| `--prompt FILE` | 固定 Markdown 任务提示词；默认从初始化原始 OvisOCR3 读取，避免 checkpoint 自带提示词改变评测条件 |
+| `--limit N` | 按图片相对路径排序，取前 N 个样本；不随机抽样 |
+| `--compare-to FILE` | 读取已完成的报告；样本及其内容哈希、提示词、评分协议和生成参数须一致 |
+| `-o/--output DIR` | 新结果目录；默认在 `<workspace>/benchmarks/` 下创建，拒绝覆盖 |
+| `--workspace`、`--device`、`--max-new-tokens`、`--min-pixels`、`--max-pixels` | 含义及默认值与 `infer` 相同 |
 
-任务到提示词的映射由 `ocrmd_inference.recognition` 的 `TASKS` 声明，库接口为 `recognize(OcrOptions(...))`。图像校正 EXIF 方向并合成为白底 RGB，等比缩放到最长边不超过 1536 像素，随后由处理器按默认像素预算调整。退出码 0 表示正常结束，3 表示到达长度上限，1 表示失败，130 表示用户中断。
+JSONL 每行包含一张图片和一份人工核验的参考 Markdown，路径相对于清单目录，必须位于其内：
 
-该命令不保存提示词副本、输入图片、裁剪和元数据；需要可追溯产物或图片资源时使用 `infer`。
+```json
+{"image": "images/page-001.jpg", "reference": "references/page-001.md"}
+```
+
+OmniDocBench 默认筛选 `data_source=note` 且 `language=simplified_chinese`，当前固定数据版本选出 70 页。这是**简体中文笔记分类，不等同于 handwriting 标签子集**。按块的 `order` 排序、空 order 放最后，跳过 ignore 块，按 `text`、`latex`、`html` 优先级选择非空内容并拼接；没有文本的图片块不构造参考。序列协议版本为 `omnidocbench-note-zh-v1`，只适合初步回归检查。正式实验应固定人工核验的参考 Markdown 或接入官方评分器。
+
+评分使用单位代价 Levenshtein 距离，仅移除 Unicode 空白，保留标点、大小写和 Markdown 标记：
+
+- `sequence_cer`：全部样本编辑距离之和除以参考字符数之和，可大于 1；越低越好。
+- `mean_normalized_edit_distance`：每页距离除以预测与参考的较长字符数，再取算术平均，范围 0–1；越低越好。
+- `exact_match_rate`：归一化序列完全相同的样本比例。
+- `completion_rate`：单页推理状态为 complete 的样本比例，不代表识别准确率。
+
+**上述是项目字符序列指标，不是 OmniDocBench 官方总分，也不单独衡量结构正确性。** 尤其块标注不等同于规范 Markdown，标题语法、公式写法与图片引用等差异会影响序列距离；移除空白也无法评估缩进层级。不得用这些分数替代内容、结构、表格与公式的正式分项评测。
+
+结果包括 `report.json`、固定 `prompt.txt`、逐页 `samples/<序号>/` 推理产物和 `references/<序号>.md`。报告保存模型身份、筛选方式、全部选中样本清单及内容哈希、评分协议指纹、逐页状态和汇总指标。失败页以空预测计分，截断页按实际输出计分，均保留在分母中；不会静默剔除难例。中断时保留已完成条目，不生成最终汇总；强制结束可能保留 running 状态。
+
+报告 `complete` 表示评测遍历已结束，不表示每页推理成功。CLI 全部页完整返回 0，存在失败或部分页返回 3，运行级错误返回 1，中断返回 130。比较报告只接受完整遍历且同协议的结果，差值为本次减参考值；设备实际选择、精度和依赖版本仍应核对逐页元数据，`auto` 不保证跨机器硬件一致。
+
+批量编排与评分位于并列包 `ocrmd_evaluation`，公开 `BenchmarkOptions`、`evaluate`、`load_samples` 等接口；依赖 `ocrmd_inference`，不依赖 CLI 或初始化清单。CLI 负责资源选择，所有包共用根目录依赖与构建配置。当前未实现断点续跑、并发推理、LoRA adapter 加载或官方评分器。
 
 ## 16. 来源索引
 

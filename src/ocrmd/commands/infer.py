@@ -7,23 +7,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from ocrmd.command import Argument, Command, positive_int
-from ocrmd_bootstrap import InitError, check_model_files, load_manifest
-from ocrmd_inference import InferenceError, InferenceOptions, ModelSpec, infer
-
-
-def model_from_workspace(workspace: Path) -> ModelSpec:
-    manifest = load_manifest(workspace)
-    model = manifest.get("model", {})
-    if model.get("status") != "ready":
-        raise InferenceError("模型尚未就绪，请先执行 ocrmd init --only model")
-    try:
-        directory = (workspace / model["local_path"]).resolve()
-        directory.relative_to(workspace)
-        if not check_model_files(directory, model["files"]):
-            raise InferenceError("模型文件缺失或大小不符，请重新执行 ocrmd init --only model")
-        return ModelSpec(directory, model["repo_id"], model["resolved_revision"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise InferenceError("初始化清单中的模型记录无效") from exc
+from ocrmd.resources import select_model
+from ocrmd_bootstrap import InitError
+from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, infer
 
 
 def run(args: argparse.Namespace) -> int:
@@ -31,7 +17,7 @@ def run(args: argparse.Namespace) -> int:
     workspace = args.workspace.expanduser().resolve()
     output = args.output or workspace / "runs" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{uuid4().hex[:8]}"
     try:
-        model = model_from_workspace(workspace)
+        model = select_model(workspace, args.model)
         print(f"模型：{model.repo_id}@{model.revision}\n结果目录：{output}", flush=True)
         result = infer(
             InferenceOptions(
@@ -42,6 +28,7 @@ def run(args: argparse.Namespace) -> int:
                 max_new_tokens=args.max_new_tokens,
                 min_pixels=args.min_pixels,
                 max_pixels=args.max_pixels,
+                task=args.task,
             )
         )
     except (InferenceError, InitError, OSError) as exc:
@@ -56,9 +43,13 @@ def run(args: argparse.Namespace) -> int:
 
 INFER_COMMAND = Command(
     name="infer",
-    help="使用本地 OvisOCR3 将单张图片转为 Markdown",
+    help="选择本地模型与任务，对单张图片推理并保存运行记录",
     handler=run,
     arguments=(
+        Argument(("--model",), {"type": Path, "help": "完整本地模型或 checkpoint 目录；默认使用初始化模型"}),
+        Argument(
+            ("--task",), {"choices": tuple(TASKS), "default": DEFAULT_TASK, "help": "识别任务，默认文档转 Markdown"}
+        ),
         Argument(("image",), {"type": Path, "help": "单张图片路径"}),
         Argument(("-o", "--output"), {"type": Path, "help": "新结果目录；默认在资源目录的 runs 下创建"}),
         Argument(("--workspace",), {"type": Path, "default": Path(".ocrmd"), "help": "初始化资源目录"}),

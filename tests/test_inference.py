@@ -121,18 +121,19 @@ def test_backend_decodes_only_answer_and_prioritizes_eos(options, monkeypatch, a
             return torch.tensor([[1, 2, 3, *answer_ids]])
 
     def load_processor(path, **kwargs):
+        calls["processor_load_count"] = calls.get("processor_load_count", 0) + 1
         calls["processor_load"] = kwargs
         return Processor()
 
     def load_model(path, **kwargs):
+        calls["model_load_count"] = calls.get("model_load_count", 0) + 1
         calls["model_load"] = kwargs
         return Model()
 
     monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", load_processor)
     monkeypatch.setattr(transformers.AutoModelForImageTextToText, "from_pretrained", load_model)
-    _, metadata = transformers_backend.generate(
-        Image.new("RGB", (100, 100)), "transcribe", Path("unused"), replace(options, device="cpu")
-    )
+    generator = transformers_backend.TransformersGenerator()
+    _, metadata = generator(Image.new("RGB", (100, 100)), "transcribe", Path("unused"), replace(options, device="cpu"))
     assert calls["decoded"] == answer_ids
     assert metadata["finish_reason"] == reason
     assert metadata["input_tokens"] == 3
@@ -142,3 +143,47 @@ def test_backend_decodes_only_answer_and_prioritizes_eos(options, monkeypatch, a
     assert calls["processor"]["images_kwargs"]["max_pixels"] == options.max_pixels
     assert calls["model_load"]["local_files_only"] is True
     assert calls["processor_load"]["trust_remote_code"] is False
+    generator(Image.new("RGB", (100, 100)), "another prompt", Path("unused"), replace(options, device="cpu"))
+    assert calls["processor_load_count"] == calls["model_load_count"] == 1
+
+
+def test_checkpoint_prompt_fallback_and_task_output(options, monkeypatch):
+    """完整 checkpoint 无 prompts 时沿用基座任务模板，权重变化改变身份。"""
+    from ocrmd.resources import select_model
+
+    root = options.output.parent
+    checkpoint = root / "checkpoint-10"
+    checkpoint.mkdir()
+    (checkpoint / "config.json").write_text('{"model_type": "qwen3_5"}')
+    (checkpoint / "model.safetensors").write_bytes(b"first")
+    assert select_model(root, checkpoint, fallback_prompts=False).directory == checkpoint
+    (options.model.directory / "prompts/formula_recognition.txt").write_text("formula")
+    (root / "init.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "model": {
+                    "status": "ready",
+                    "repo_id": "ATH-MaaS/OvisOCR3",
+                    "resolved_revision": "a" * 40,
+                    "local_path": "model",
+                    "files": [{"path": "config.json", "size": None}],
+                },
+            }
+        )
+    )
+    model = select_model(root, checkpoint)
+    assert model.prompt_directory == options.model.directory
+    (checkpoint / "model.safetensors").write_bytes(b"second")
+    assert select_model(root, checkpoint).revision != model.revision
+    monkeypatch.setattr(pipeline, "version", lambda _: "test")
+
+    def generate(image, prompt, model_path, settings):
+        assert model_path == checkpoint
+        assert prompt == "formula"
+        return "x^2", {"finish_reason": "eos", "timings_seconds": {}}
+
+    result = infer(replace(options, model=model, task="公式识别"), generator=generate)
+    assert result.status == "complete"
+    assert (result.output / "output.txt").read_text() == "x^2"
+    assert not (result.output / "output.md").exists()
