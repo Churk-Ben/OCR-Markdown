@@ -431,7 +431,7 @@ uv build
 
 自动化测试使用临时本地 Git 仓库和模拟模型服务，验证版本锁定、失败后按同一提交重试、文件完整性与源码修改保护，不需要 GPU 或下载真实模型。断言针对退出码、异常类型、持久化状态、文件内容及外部接口调用，不依赖展示或报错文案。
 
-模拟下载失败只验证版本记录与重试调用，不验证 Hub 的真实字节级断点续传。本地 Git 测试验证实际检出和文件保护，但替换了 `gh` 克隆调用，不验证 GitHub 认证或网络行为。当前测试也不包含真实多进程竞争。网络实测结果与局限记录在 [CHANGELOG.md](CHANGELOG.md)。
+模拟下载失败只验证版本记录与重试调用，不验证 Hub 的真实字节级断点续传。本地 Git 测试验证实际检出和文件保护，但替换了 `gh` 克隆调用，不验证 GitHub 认证或网络行为。当前测试也不包含真实多进程竞争。网络实测结果与局限记录在[各作者变更记录](CHANGELOG/)。
 
 ## 14. 命令行扩展（已实现）
 
@@ -529,7 +529,7 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 
 安装推理依赖后运行 `uv run --no-sync pytest -q`。针对性测试使用小型模型替身，检查回答边界、结束 token 与长度上限、EXIF 后的裁剪坐标、原始输出保留、异常/中断记录和结果覆盖保护；不下载权重，不断言自然语言识别结果。未安装可选依赖时，推理测试按依赖条件跳过。
 
-真实模型 CPU 推理和打包验收见 [变更文档](CHANGELOG.md)。这些实测验证单张图片执行链路，不代替手写笔记测试集的准确性、结构和完整性评测。
+真实模型 CPU 推理和打包验收见[各作者变更记录](CHANGELOG/)。这些实测验证单张图片执行链路，不代替手写笔记测试集的准确性、结构和完整性评测。
 
 ### 15.4 基线识别命令（已实现）
 
@@ -578,4 +578,4 @@ uv run --no-sync ocrmd baseline page.png --task 公式识别 -o formula.txt
 - [S15：GRPO 训练](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/train/grpo_train.py)
 - [Hugging Face Hub 下载 API](https://huggingface.co/docs/huggingface_hub/package_reference/file_download)：初始化工具使用 `snapshot_download` 与 `hf_hub_download`。
 
-项目约束见 [AGENTS.md](../AGENTS.md)；实现变更与验收记录统一写入 [CHANGELOG.md](CHANGELOG.md)。
+项目约束见 [AGENTS.md](../AGENTS.md)；实现变更与验收记录按 Git author 写入 [CHANGELOG/](CHANGELOG/) 下的 `<name>.log.md`。
