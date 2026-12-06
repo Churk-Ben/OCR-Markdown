@@ -19,7 +19,7 @@ def run(args: argparse.Namespace) -> int:
     workspace = args.workspace.expanduser().resolve()
     output = args.output or workspace / "runs" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{uuid4().hex[:8]}"
     try:
-        model = select_model(workspace, args.model)
+        model = select_model(workspace, args.model, fallback_prompts=args.prompt is None)
         logger.info("模型：%s@%s\n结果目录：%s", model.repo_id, model.revision, output)
         result = infer(
             InferenceOptions(
@@ -31,6 +31,7 @@ def run(args: argparse.Namespace) -> int:
                 min_pixels=args.min_pixels,
                 max_pixels=args.max_pixels,
                 task=args.task,
+                prompt_path=args.prompt,
             )
         )
     except (InferenceError, InitError, OSError) as exc:
@@ -49,6 +50,7 @@ INFER_COMMAND = Command(
     handler=run,
     arguments=(
         Argument(("--model",), {"type": Path, "help": "完整本地模型或 checkpoint 目录；默认使用初始化模型"}),
+        Argument(("--prompt",), {"type": Path, "help": "自定义 UTF-8 提示词文件；省略时使用模型任务提示词"}),
         Argument(
             ("--task",), {"choices": tuple(TASKS), "default": DEFAULT_TASK, "help": "识别任务，默认文档转 Markdown"}
         ),

@@ -148,6 +148,7 @@ uv run --no-sync ocrmd infer notes.jpg
 uv run --no-sync ocrmd infer notes.jpg --model experiments/checkpoint-1000
 uv run --no-sync ocrmd infer formula.png --task "公式识别" -o .ocrmd/runs/formula-01
 uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
+uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v1.txt
 ```
 
 | 参数 | 行为 |
@@ -155,6 +156,7 @@ uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
 | `image` | 单帧图片路径；多页 PDF、动画须先拆成单张图片 |
 | `--model DIR` | 完整本地模型或 checkpoint；省略时使用资源锁中的 `ovisocr3` |
 | `--task NAME` | 默认 `文档转 Markdown`，含空格的任务名须加引号 |
+| `--prompt FILE` | 覆盖任务提示词；仍按 `--task` 决定输出格式。显式提供提示词时不再为本地 checkpoint 回退查找基座 prompts |
 | `-o/--output DIR` | 新结果目录；省略时自动创建于 `<workspace>/runs/`，拒绝覆盖已有目录 |
 | `--workspace DIR` | 默认 `.ocrmd`；读取 v4 锁文件，旧资源先执行 `migrate` |
 | `--device auto/cpu/cuda/mps` | 默认 `auto`，依次选择 CUDA、MPS、CPU；显式请求不可用设备时报错 |
@@ -164,9 +166,15 @@ uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
 
 任务名为：`文字识别`、`文档转 Markdown`、`结构化文档 JSON`、`版面检测`、`公式识别`、`图表解析`、`信息提取`。
 
-模型只从本地加载；完整 checkpoint 需包含配置、权重及 tokenizer/processor。若缺少 prompts，单页推理复用已同步原始模型的提示词。暂不直接加载 LoRA adapter，需先合并导出；使用完整、自包含的本地模型时不要求资源清单。
+模型只从本地加载；完整 checkpoint 需包含配置、权重及 tokenizer/processor。未指定 `--prompt` 且缺少 prompts 时，单页推理复用已同步原始模型的提示词。暂不直接加载 LoRA adapter，需先合并导出；使用完整、自包含的本地模型时不要求资源清单。
 
 Markdown 任务保存 `input.png`、`prompt.txt`、`raw.md`、`output.md`、`metadata.json` 和有效图片裁剪；其他任务保存 `raw.txt`、`output.txt`，不保证模型文本是有效 JSON。内容不默认润色、纠错或重写。`complete` 只表示执行完成，不证明识别准确。详细输出协议见[推理结果与失败语义](implementation-guide.md#152-结果状态与失败语义)。
+
+### 3.1 笔记结构重建提示词
+
+仓库提供试验版 [notes-markdown-v1.txt](../prompts/notes-markdown-v1.txt)，明确允许规范标题、编号分隔符及列表缩进，同时禁止正文改述。该文件不替换模型官方提示词，也不改写历史运行目录；需显式传入 `--prompt`，默认任务保持 `文档转 Markdown`。从已安装 wheel 使用时需自行提供该提示词文件路径。
+
+先在独立开发样例上核验标题层级、列表父子关系、条目续行和非连续编号的实际渲染结果，确认正文没有增删改写后再固定提示词版本。仅换提示词不能保证结构正确；当前不做自动重编号或基于纯文本猜测层级的后处理。
 
 ## 4. benchmark：批量评测
 
@@ -178,9 +186,12 @@ uv run --no-sync ocrmd benchmark --baseline --limit 2 --device cpu --max-new-tok
 uv run --no-sync ocrmd benchmark --baseline -o .ocrmd/benchmarks/base
 uv run --no-sync ocrmd benchmark --model experiments/checkpoint-1000 --compare-to .ocrmd/benchmarks/base/report.json
 uv run --no-sync ocrmd benchmark --baseline --dataset testset/samples.jsonl
+uv run --no-sync ocrmd benchmark --baseline --prompt prompts/notes-markdown-v1.txt --dataset devset/samples.jsonl
 ```
 
 第二条命令仅验证流程；短输出、小样本的分数不能作为正式效果结论。用于对比的两次正式运行需采用相同数据、提示词和生成参数。
+
+官方提示词与笔记提示词应保存为不同实验，变化后的提示词哈希会使 `--compare-to` 拒绝直接比较旧报告，这是预期行为。当前序列评分会忽略缩进空白，却计入标题、列表及 LaTeX 标记的差异；它不能作为笔记结构验收或纯正文识别指标。换提示词后的分数升降不证明结构改善，结构质量需用人工核验的层级标注和渲染结果另行检查。
 
 | 参数 | 行为 |
 | --- | --- |
