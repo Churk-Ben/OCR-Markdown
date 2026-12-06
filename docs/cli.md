@@ -37,6 +37,8 @@ uv run --no-sync ocrmd infer notes.jpg --device cpu
 
 资源同步只需基础依赖，不需要 PyTorch；当前支持 `gh`（GitHub）和 `hf`（Hugging Face），GitHub 源码使用 `gh` 与 `git`。不会执行下载仓库中的代码。
 
+同步时显示当前资源序号和阶段：终端中的文件校验、行图校验及导出使用 Rich 进度条，展示真实计数、耗时和可估算的剩余时间；恢复导出从已完成行数开始，总量未知时不显示百分比。HF 下载保留库自带进度，Git 克隆和检出实时透传原生命令输出。重定向输出时，项目进度条关闭，保留阶段与周期日志。
+
 ```bash
 uv sync --locked
 uv run --no-sync ocrmd sync                              # 交互选择，不默认下载全部

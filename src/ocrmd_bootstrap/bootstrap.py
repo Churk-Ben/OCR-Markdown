@@ -4,6 +4,7 @@ import fnmatch
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -14,18 +15,27 @@ from ocrmd_bootstrap.config import MANIFEST_NAME, InitOptions, ResourceSpec, val
 from ocrmd_bootstrap.errors import InitError
 from ocrmd_bootstrap.files import check_model_files, resource_directory, safe_file_path
 from ocrmd_bootstrap.manifest import load_manifest, resource_record, save_manifest
+from ocrmd_bootstrap.progress import resource_progress
 
 
-def run_command(command: list[str], *, cwd: Path | None = None) -> str:
-    """执行资源管理命令，转换超时及失败信息。"""
+def run_command(command: list[str], *, cwd: Path | None = None, live: bool = False) -> str:
+    """执行资源管理命令；下载时实时透传 stderr，查询时捕获输出供解析。"""
     try:
-        result = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=True, timeout=300)
+        result = subprocess.run(
+            command,
+            cwd=cwd,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=None if live else subprocess.PIPE,
+            check=True,
+            timeout=300,
+        )
     except FileNotFoundError as exc:
         raise InitError(f"找不到 {command[0]}，请安装后重试") from exc
     except subprocess.TimeoutExpired as exc:
         raise InitError(f"{command[0]} 执行超过 300 秒，请检查网络后重试") from exc
     except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or exc.stdout or "无错误详情").strip()
+        detail = (exc.stderr or exc.stdout or ("详情见上方命令输出" if live else "无错误详情")).strip()
         raise InitError(f"{command[0]} 执行失败：{detail}") from exc
     return result.stdout.strip()
 
@@ -59,6 +69,7 @@ def prepare_source(options: InitOptions, workspace: Path, manifest: dict, resour
         if any(shutil.which(name) is None for name in required):
             raise InitError(f"源码同步需要 {'、'.join(required)}，请安装后重试")
         directory.parent.mkdir(parents=True, exist_ok=True)
+        print(f"克隆 {resource.source}：{directory}", flush=True)
         with tempfile.TemporaryDirectory(prefix=".clone-", dir=directory.parent) as temporary:
             checkout = Path(temporary) / "repo"
             command = [
@@ -71,8 +82,11 @@ def prepare_source(options: InitOptions, workspace: Path, manifest: dict, resour
                 "--filter=blob:none",
                 "--no-checkout",
             ]
-            run_command(command)
-            run_command(["git", "checkout", "--detach", resource.revision], cwd=checkout)
+            if sys.stderr.isatty():
+                command.append("--progress")
+            run_command(command, live=True)
+            print(f"检出 {resource.revision}", flush=True)
+            run_command(["git", "checkout", "--detach", resource.revision], cwd=checkout, live=True)
             verify_source(checkout, resource)
             checkout.rename(directory)
     manifest["resources"][resource.name] = {
@@ -94,6 +108,7 @@ def resolve_hub(options: InitOptions, resource: ResourceSpec, old: dict, *, inve
     revision = old.get("resolved_revision") if reuse else None
     files = old.get("files") if reuse and old.get("allow_patterns", []) == list(resource.allow_patterns) else None
     if not reuse or (inventory and not files):
+        print(f"获取 {resource.name} 的版本与资源信息…", flush=True)
         try:
             api = HfApi(endpoint=options.endpoint)
             get_info = api.model_info if resource.kind == "model" else api.dataset_info
@@ -143,7 +158,8 @@ def prepare_hub_snapshot(options: InitOptions, workspace: Path, manifest: dict, 
         "status": "downloading",
     }
     manifest["resources"][resource.name] = record
-    if old.get("status") == "ready" and check_model_files(directory, files):
+    print(f"校验 {resource.name}：{len(files)} 个文件", flush=True)
+    if old.get("status") == "ready" and check_model_files(directory, files, progress=True):
         record["status"] = "ready"
         save_manifest(workspace, manifest)
         print(f"复用 {resource.name}：{directory}", flush=True)
@@ -160,20 +176,26 @@ def prepare_hub_snapshot(options: InitOptions, workspace: Path, manifest: dict, 
             max_workers=options.max_workers,
             allow_patterns=list(resource.allow_patterns) or None,
         )
-        for item in files:
-            if not check_model_files(directory, [item]):
-                hf_hub_download(
-                    repo_id=resource.source,
-                    repo_type=resource.kind,
-                    filename=item["path"],
-                    revision=revision,
-                    local_dir=directory,
-                    endpoint=options.endpoint,
-                    force_download=True,
-                )
+        missing = []
+        with resource_progress(f"检查 {resource.name}", len(files)) as (progress, task):
+            for item in files:
+                if not check_model_files(directory, [item]):
+                    missing.append(item)
+                progress.advance(task)
+        for item in missing:
+            print(f"修复 {resource.name}：{item['path']}", flush=True)
+            hf_hub_download(
+                repo_id=resource.source,
+                repo_type=resource.kind,
+                filename=item["path"],
+                revision=revision,
+                local_dir=directory,
+                endpoint=options.endpoint,
+                force_download=True,
+            )
     except Exception as exc:
         raise InitError(f"{resource.name} 下载未完成，再次执行相同命令可继续：{exc}") from exc
-    if not check_model_files(directory, files):
+    if not check_model_files(directory, files, progress=True):
         raise InitError(f"{resource.name} 下载后的文件检查失败，未标记为就绪")
     for item in files:
         if item["size"] is None:
@@ -224,7 +246,8 @@ def initialize(options: InitOptions) -> None:
         with FileLock(workspace / ".init.lock", timeout=0):
             manifest = load_manifest(workspace)
             save_manifest(workspace, manifest)
-            for resource in options.resources:
+            for index, resource in enumerate(options.resources, start=1):
+                print(f"[{index}/{len(options.resources)}] 同步 {resource.name}", flush=True)
                 STRATEGIES[(resource.platform, resource.strategy)](options, workspace, manifest, resource)
     except Timeout as exc:
         raise InitError(f"另一个资源同步进程正在使用 {workspace}") from exc

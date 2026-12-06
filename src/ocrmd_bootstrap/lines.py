@@ -9,6 +9,7 @@ from ocrmd_bootstrap.config import InitOptions, ResourceSpec
 from ocrmd_bootstrap.errors import InitError
 from ocrmd_bootstrap.files import resource_directory, safe_file_path
 from ocrmd_bootstrap.manifest import resource_record, save_manifest
+from ocrmd_bootstrap.progress import resource_progress
 
 HEADER = ("split", "index", "image", "text")
 
@@ -29,11 +30,15 @@ def _read_labels(directory: Path, resource: ResourceSpec) -> tuple[dict, bool]:
     valid = True
     last_key = None
     try:
-        with path.open(newline="", encoding="utf-8") as handle:
+        with (
+            path.open(newline="", encoding="utf-8") as handle,
+            resource_progress(f"校验 {resource.name} 行图", None, unit="行") as (progress, task),
+        ):
             reader = csv.reader(handle, delimiter="\t", strict=True)
             if tuple(next(reader, ())) != HEADER:
                 raise InitError(f"{path} 的表头不受支持，不会覆盖")
             for parts in reader:
+                progress.advance(task)
                 last_key = None
                 if len(parts) != 4:
                     valid = False
@@ -60,6 +65,7 @@ def _read_labels(directory: Path, resource: ResourceSpec) -> tuple[dict, bool]:
                     continue
                 rows[key] = (split, index, image, text)
                 last_key = key
+            progress.update(task, total=progress.tasks[task].completed, refresh=True)
     except (csv.Error, UnicodeError):
         valid = False
         last_key = None
@@ -218,24 +224,35 @@ def export_lines(options: InitOptions, workspace: Path, manifest: dict, resource
                 if limit is not None and all(index in existing for index in range(limit)):
                     continue
                 iterator = _iter_rows(resource, revision, split, options.endpoint, existing, limit)
+                print(f"准备导出 {resource.name}/{split}…", flush=True)
                 try:
-                    while True:
-                        try:
-                            index, picture, text = next(iterator)
-                        except StopIteration as finished:
-                            if type(finished.value) is int and finished.value > 0:
-                                available[split] = finished.value
-                            break
-                        image_name = f"images/{split}/{index:06d}.png"
-                        image_path = safe_file_path(directory, image_name)
-                        image_path.parent.mkdir(parents=True, exist_ok=True)
-                        temporary = image_path.with_suffix(".png.tmp")
-                        picture.save(temporary, format="PNG")
-                        temporary.replace(image_path)
-                        rows[(split, index)] = (split, index, image_name, text)
-                        if len(rows) % 500 == 0:
-                            _write_labels(directory, rows)
-                            print(f"{resource.name} 已导出 {len(rows)} 行", flush=True)
+                    with resource_progress(
+                        f"导出 {resource.name}/{split}",
+                        limit,
+                        completed=sum(limit is None or index < limit for index in existing),
+                        unit="行",
+                    ) as (progress, task):
+                        while True:
+                            try:
+                                index, picture, text = next(iterator)
+                            except StopIteration as finished:
+                                if type(finished.value) is int and finished.value > 0:
+                                    available[split] = finished.value
+                                    total = finished.value if limit is None else min(limit, finished.value)
+                                    progress.update(task, total=total, refresh=True)
+                                break
+                            image_name = f"images/{split}/{index:06d}.png"
+                            image_path = safe_file_path(directory, image_name)
+                            image_path.parent.mkdir(parents=True, exist_ok=True)
+                            temporary = image_path.with_suffix(".png.tmp")
+                            picture.save(temporary, format="PNG")
+                            temporary.replace(image_path)
+                            rows[(split, index)] = (split, index, image_name, text)
+                            progress.advance(task)
+                            if len(rows) % 500 == 0:
+                                _write_labels(directory, rows)
+                                if progress.disable:
+                                    print(f"{resource.name} 已导出 {len(rows)} 行", flush=True)
                 finally:
                     iterator.close()
                     _write_labels(directory, rows)

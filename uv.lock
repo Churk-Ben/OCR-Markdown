@@ -653,6 +653,7 @@ dependencies = [
     { name = "huggingface-hub" },
     { name = "pillow" },
     { name = "pyarrow" },
+    { name = "rich" },
 ]
 
 [package.optional-dependencies]
@@ -674,6 +675,7 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=0.34,<2" },
     { name = "pillow", specifier = ">=12,<13" },
     { name = "pyarrow", specifier = ">=17,<27" },
+    { name = "rich", specifier = ">=13,<16" },
     { name = "torch", marker = "extra == 'inference'", specifier = "==2.11.0" },
     { name = "torchvision", marker = "extra == 'inference'", specifier = "==0.26.0" },
     { name = "transformers", marker = "extra == 'inference'", specifier = "==5.10.1" },
