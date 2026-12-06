@@ -362,7 +362,7 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 | 接口 | 职责与调用约束 |
 | --- | --- |
 | `progress_task` | 通用计数进度上下文，返回 Rich `Progress` 与任务 ID；日志和进度共用终端，非终端关闭动态条 |
-| `get_logger`、`configure_logging` | 获取项目日志器及显式初始化 Rich handler；CLI 自动初始化，库调用方按需初始化；不配置根日志器及第三方库，不创建日志文件 |
+| `get_logger`、`configure_logging` | 获取项目日志器及显式初始化 Rich handler；`log_dir=Path(...)` 启用 UTF-8 文件日志，`None` 仅终端并关闭已有文件输出。同进程同目录复用文件，切换目录关闭旧 handler；不配置根日志器及第三方库。CLI 的非只读命令默认写入当前目录的 `logs/`，库调用方按需启用 |
 | `write_json_atomic` | 统一 UTF-8、中文、缩进及末尾换行格式，经同目录 `.tmp` 文件原子替换；父目录创建、写入互斥与业务状态由调用方负责 |
 | `valid_relative_path`、`resolve_within` | 分别校验跨平台相对路径语法、解析目录包含关系；公共层使用标准异常，业务包保留自己的异常转换和存在性要求 |
 

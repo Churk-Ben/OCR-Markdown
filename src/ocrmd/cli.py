@@ -3,10 +3,11 @@
 import argparse
 from collections.abc import Sequence
 from importlib.metadata import version
+from pathlib import Path
 
 from ocrmd.command import Argument, Command, register_commands
 from ocrmd.commands import COMMANDS
-from ocrmd_utils import configure_logging
+from ocrmd_utils import configure_logging, get_logger
 
 GLOBAL_ARGUMENTS = (
     Argument(
@@ -31,5 +32,11 @@ def build_parser(commands: Sequence[Command] = COMMANDS) -> argparse.ArgumentPar
 def main(argv: list[str] | None = None, *, commands: Sequence[Command] = COMMANDS) -> int:
     """执行所选叶子命令并返回其退出码。"""
     args = build_parser(commands).parse_args(argv)
-    configure_logging()
+    readonly = getattr(args, "dry_run", False) or getattr(args, "list", False)
+    try:
+        configure_logging(log_dir=None if readonly else Path("logs"))
+    except OSError as exc:
+        configure_logging()
+        get_logger("cli").error("无法初始化日志目录：%s", exc)
+        return 1
     return args._handler(args)
