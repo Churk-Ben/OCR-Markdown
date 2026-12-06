@@ -30,6 +30,9 @@ def run(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("识别已中断", file=sys.stderr)
         return 130
+    if not result.text.strip():
+        print("识别失败：模型返回空内容", file=sys.stderr)
+        return 1
     try:
         if args.output:
             args.output.write_text(result.text + "\n", encoding="utf-8")
@@ -39,8 +42,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"写入失败：{exc}", file=sys.stderr)
         return 1
     status = f"{result.device.upper()} · {result.seconds:.1f} 秒 · {result.output_tokens} tokens"
-    if result.finish_reason != "eos":
+    if result.finish_reason == "length":
         status += " · 已达输出上限，内容可能不完整，请提高 --max-new-tokens"
+    elif result.finish_reason != "eos":
+        status += " · 生成未正常结束，内容可能不完整"
     print(status, file=sys.stderr)
     return 0 if result.finish_reason == "eos" else 3
 
