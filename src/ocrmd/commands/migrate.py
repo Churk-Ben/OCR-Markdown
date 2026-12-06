@@ -1,11 +1,13 @@
 """资源清单及目录迁移的命令行参数适配。"""
 
 import argparse
-import sys
 from pathlib import Path
 
 from ocrmd.command import Argument, Command
 from ocrmd_bootstrap import InitError, migrate_resources
+from ocrmd_utils import get_logger
+
+logger = get_logger("cli.migrate")
 
 
 def run(args: argparse.Namespace) -> int:
@@ -13,10 +15,10 @@ def run(args: argparse.Namespace) -> int:
     try:
         migrate_resources(args.workspace, dry_run=args.dry_run)
     except (InitError, OSError, ValueError, TypeError) as exc:
-        print(f"资源迁移失败：{exc}", file=sys.stderr)
+        logger.error("资源迁移失败：%s", exc)
         return 1
     except KeyboardInterrupt:
-        print("资源迁移已中断。", file=sys.stderr)
+        logger.warning("资源迁移已中断。")
         return 130
     return 0
 

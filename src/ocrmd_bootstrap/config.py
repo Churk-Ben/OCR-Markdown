@@ -3,10 +3,11 @@
 import re
 import tomllib
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from ocrmd_bootstrap.errors import InitError
+from ocrmd_utils import valid_relative_path
 
 MANIFEST_NAME = "lock.json"
 LEGACY_MANIFEST_NAME = "init.json"
@@ -60,16 +61,6 @@ class InitOptions:
     max_workers: int = 4
     dry_run: bool = False
     full: bool = False
-
-
-def valid_relative_path(value: str) -> bool:
-    """同时拒绝 POSIX 和 Windows 路径逃逸。"""
-    return (
-        bool(value)
-        and not PurePosixPath(value).is_absolute()
-        and not any(part in {".", "..", ""} for part in value.split("/"))
-        and not any(char in value for char in '\\:*?"<>|')
-    )
 
 
 def validate_resource(resource: ResourceSpec) -> None:

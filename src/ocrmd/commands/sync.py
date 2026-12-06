@@ -10,6 +10,9 @@ from ocrmd.command import Argument, Command, positive_int
 from ocrmd_bootstrap import InitError, InitOptions, initialize, load_catalog
 from ocrmd_bootstrap.config import validate_options
 from ocrmd_bootstrap.interactive import choose_resources, confirm_plan, display_catalog
+from ocrmd_utils import get_logger
+
+logger = get_logger("cli.sync")
 
 
 def _catalog(args):
@@ -84,10 +87,10 @@ def run(args: argparse.Namespace) -> int:
         print("输入结束，已取消；未开始同步。")
         return 0
     except (InitError, OSError) as exc:
-        print(f"资源同步失败：{exc}", file=sys.stderr)
+        logger.error("资源同步失败：%s", exc)
         return 1
     except KeyboardInterrupt:
-        print("资源同步已中断；重跑所选资源可继续。", file=sys.stderr)
+        logger.warning("资源同步已中断；重跑所选资源可继续。")
         return 130
     return 0
 

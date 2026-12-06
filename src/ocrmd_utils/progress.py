@@ -1,9 +1,8 @@
-"""同步阶段的终端进度展示；非终端输出不刷新动态进度条。"""
+"""通用任务进度展示；非终端输出不刷新动态进度条。"""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
-from rich.console import Console
 from rich.progress import (
     BarColumn,
     MofNCompleteColumn,
@@ -15,13 +14,15 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
+from ocrmd_utils.console import get_console
+
 
 @contextmanager
-def resource_progress(
+def progress_task(
     description: str, total: int | None, *, completed: int = 0, unit: str = "文件", enabled: bool = True
-) -> Iterator[tuple[Progress, TaskID]]:
+) -> Generator[tuple[Progress, TaskID], None, None]:
     """显示真实计数、耗时及预计剩余时间；总量未知时不显示伪百分比。"""
-    console = Console(stderr=True)
+    console = get_console()
     with Progress(
         SpinnerColumn(),
         TextColumn("{task.description}", markup=False),

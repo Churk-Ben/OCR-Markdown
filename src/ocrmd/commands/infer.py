@@ -1,7 +1,6 @@
 """单张图片推理命令的资源选择与参数适配。"""
 
 import argparse
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -10,6 +9,9 @@ from ocrmd.command import Argument, Command, positive_int
 from ocrmd.resources import select_model
 from ocrmd_bootstrap import InitError
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, infer
+from ocrmd_utils import get_logger
+
+logger = get_logger("cli.infer")
 
 
 def run(args: argparse.Namespace) -> int:
@@ -18,7 +20,7 @@ def run(args: argparse.Namespace) -> int:
     output = args.output or workspace / "runs" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{uuid4().hex[:8]}"
     try:
         model = select_model(workspace, args.model)
-        print(f"模型：{model.repo_id}@{model.revision}\n结果目录：{output}", flush=True)
+        logger.info("模型：%s@%s\n结果目录：%s", model.repo_id, model.revision, output)
         result = infer(
             InferenceOptions(
                 image=args.image,
@@ -32,10 +34,10 @@ def run(args: argparse.Namespace) -> int:
             )
         )
     except (InferenceError, InitError, OSError) as exc:
-        print(f"推理失败：{exc}", file=sys.stderr)
+        logger.error("推理失败：%s", exc)
         return 1
     except KeyboardInterrupt:
-        print(f"推理已中断；已有运行记录保留在 {output}", file=sys.stderr)
+        logger.warning("推理已中断；已有运行记录保留在 %s", output)
         return 130
     print(f"推理状态：{result.status}（{result.finish_reason}）\n运行记录：{result.output / 'metadata.json'}")
     return {"complete": 0, "partial": 3, "failed": 1}[result.status]

@@ -6,6 +6,7 @@ from importlib.metadata import version
 
 from ocrmd.command import Argument, Command, register_commands
 from ocrmd.commands import COMMANDS
+from ocrmd_utils import configure_logging
 
 GLOBAL_ARGUMENTS = (
     Argument(
@@ -30,4 +31,5 @@ def build_parser(commands: Sequence[Command] = COMMANDS) -> argparse.ArgumentPar
 def main(argv: list[str] | None = None, *, commands: Sequence[Command] = COMMANDS) -> int:
     """执行所选叶子命令并返回其退出码。"""
     args = build_parser(commands).parse_args(argv)
+    configure_logging()
     return args._handler(args)

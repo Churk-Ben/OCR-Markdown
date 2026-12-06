@@ -15,7 +15,9 @@ from ocrmd_bootstrap.config import MANIFEST_NAME, InitOptions, ResourceSpec, val
 from ocrmd_bootstrap.errors import InitError
 from ocrmd_bootstrap.files import check_model_files, resource_directory, safe_file_path
 from ocrmd_bootstrap.manifest import load_manifest, resource_record, save_manifest
-from ocrmd_bootstrap.progress import resource_progress
+from ocrmd_utils import get_logger, progress_task
+
+logger = get_logger("bootstrap")
 
 
 def run_command(command: list[str], *, cwd: Path | None = None, live: bool = False) -> str:
@@ -63,13 +65,13 @@ def prepare_source(options: InitOptions, workspace: Path, manifest: dict, resour
     directory = resource_directory(workspace, resource, resource.revision, manifest)
     if directory.exists():
         verify_source(directory, resource)
-        print(f"复用源码：{directory}", flush=True)
+        logger.info("复用源码：%s", directory)
     else:
         required = ("git", "gh")
         if any(shutil.which(name) is None for name in required):
             raise InitError(f"源码同步需要 {'、'.join(required)}，请安装后重试")
         directory.parent.mkdir(parents=True, exist_ok=True)
-        print(f"克隆 {resource.source}：{directory}", flush=True)
+        logger.info("克隆 %s：%s", resource.source, directory)
         with tempfile.TemporaryDirectory(prefix=".clone-", dir=directory.parent) as temporary:
             checkout = Path(temporary) / "repo"
             command = [
@@ -85,7 +87,7 @@ def prepare_source(options: InitOptions, workspace: Path, manifest: dict, resour
             if sys.stderr.isatty():
                 command.append("--progress")
             run_command(command, live=True)
-            print(f"检出 {resource.revision}", flush=True)
+            logger.info("检出 %s", resource.revision)
             run_command(["git", "checkout", "--detach", resource.revision], cwd=checkout, live=True)
             verify_source(checkout, resource)
             checkout.rename(directory)
@@ -108,7 +110,7 @@ def resolve_hub(options: InitOptions, resource: ResourceSpec, old: dict, *, inve
     revision = old.get("resolved_revision") if reuse else None
     files = old.get("files") if reuse and old.get("allow_patterns", []) == list(resource.allow_patterns) else None
     if not reuse or (inventory and not files):
-        print(f"获取 {resource.name} 的版本与资源信息…", flush=True)
+        logger.info("获取 %s 的版本与资源信息…", resource.name)
         try:
             api = HfApi(endpoint=options.endpoint)
             get_info = api.model_info if resource.kind == "model" else api.dataset_info
@@ -158,14 +160,14 @@ def prepare_hub_snapshot(options: InitOptions, workspace: Path, manifest: dict, 
         "status": "downloading",
     }
     manifest["resources"][resource.name] = record
-    print(f"校验 {resource.name}：{len(files)} 个文件", flush=True)
+    logger.info("校验 %s：%s 个文件", resource.name, len(files))
     if old.get("status") == "ready" and check_model_files(directory, files, progress=True):
         record["status"] = "ready"
         save_manifest(workspace, manifest)
-        print(f"复用 {resource.name}：{directory}", flush=True)
+        logger.info("复用 %s：%s", resource.name, directory)
         return
     save_manifest(workspace, manifest)
-    print(f"下载 {resource.name}@{revision}：{directory}", flush=True)
+    logger.info("下载 %s@%s：%s", resource.name, revision, directory)
     try:
         snapshot_download(
             repo_id=resource.source,
@@ -177,13 +179,13 @@ def prepare_hub_snapshot(options: InitOptions, workspace: Path, manifest: dict, 
             allow_patterns=list(resource.allow_patterns) or None,
         )
         missing = []
-        with resource_progress(f"检查 {resource.name}", len(files)) as (progress, task):
+        with progress_task(f"检查 {resource.name}", len(files)) as (progress, task):
             for item in files:
                 if not check_model_files(directory, [item]):
                     missing.append(item)
                 progress.advance(task)
         for item in missing:
-            print(f"修复 {resource.name}：{item['path']}", flush=True)
+            logger.info("修复 %s：%s", resource.name, item["path"])
             hf_hub_download(
                 repo_id=resource.source,
                 repo_type=resource.kind,
@@ -247,7 +249,7 @@ def initialize(options: InitOptions) -> None:
             manifest = load_manifest(workspace)
             save_manifest(workspace, manifest)
             for index, resource in enumerate(options.resources, start=1):
-                print(f"[{index}/{len(options.resources)}] 同步 {resource.name}", flush=True)
+                logger.info("[%s/%s] 同步 %s", index, len(options.resources), resource.name)
                 STRATEGIES[(resource.platform, resource.strategy)](options, workspace, manifest, resource)
     except Timeout as exc:
         raise InitError(f"另一个资源同步进程正在使用 {workspace}") from exc

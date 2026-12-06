@@ -6,6 +6,7 @@ from typing import Any
 
 from ocrmd_bootstrap.config import LEGACY_MANIFEST_NAME, MANIFEST_NAME
 from ocrmd_bootstrap.errors import InitError
+from ocrmd_utils import write_json_atomic
 
 
 def read_manifest_file(path: Path) -> dict[str, Any]:
@@ -59,7 +60,4 @@ def dataset_record(manifest: dict[str, Any], name: str) -> dict[str, Any]:
 def save_manifest(workspace: Path, manifest: dict[str, Any]) -> None:
     """调用方须持有 .init.lock；原子提交当前格式，不改写旧清单或备份。"""
     validate_manifest(manifest)
-    path = workspace / MANIFEST_NAME
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    write_json_atomic(workspace / MANIFEST_NAME, manifest)

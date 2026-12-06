@@ -1,7 +1,6 @@
 """选择评测资源并执行固定协议的批量推理。"""
 
 import argparse
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -11,12 +10,15 @@ from ocrmd.resources import model_from_workspace, select_model
 from ocrmd_bootstrap import InitError, dataset_record, load_manifest
 from ocrmd_evaluation import BenchmarkOptions, EvaluationError, evaluate
 from ocrmd_inference import InferenceError
+from ocrmd_utils import get_logger, resolve_within
+
+logger = get_logger("cli.benchmark")
 
 
 def run(args: argparse.Namespace) -> int:
     """0 表示所有样本完整完成，3 表示存在失败或部分结果，1 表示运行失败。"""
     if args.baseline == (args.model is not None):
-        print("必须且只能选择 --baseline 或 --model", file=sys.stderr)
+        logger.error("必须且只能选择 --baseline 或 --model")
         return 2
     workspace = args.workspace.expanduser().resolve()
     output = args.output or workspace / "benchmarks" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{uuid4().hex[:8]}"
@@ -27,8 +29,7 @@ def run(args: argparse.Namespace) -> int:
             record = dataset_record(load_manifest(workspace), "omnidocbench")
             if record.get("status") != "ready":
                 raise EvaluationError("数据集尚未就绪，请执行 ocrmd sync --resources omnidocbench 或指定 --dataset")
-            dataset = (workspace / record["local_path"]).resolve()
-            dataset.relative_to(workspace)
+            dataset = resolve_within(workspace, record["local_path"])
         prompt = args.prompt
         if prompt is None:
             base = model_from_workspace(workspace, baseline=True)
@@ -49,10 +50,10 @@ def run(args: argparse.Namespace) -> int:
             )
         )
     except (EvaluationError, InferenceError, InitError, OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"评测失败：{exc}", file=sys.stderr)
+        logger.error("评测失败：%s", exc)
         return 1
     except KeyboardInterrupt:
-        print(f"评测已中断；已有记录保留在 {output}", file=sys.stderr)
+        logger.warning("评测已中断；已有记录保留在 %s", output)
         return 130
     summary = report["summary"]
     print(

@@ -33,6 +33,7 @@ module-name = [
     "ocrmd_inference",
     "ocrmd_bootstrap",
     "ocrmd_evaluation",
+    "ocrmd_utils",
 ]
 
 [dependency-groups]

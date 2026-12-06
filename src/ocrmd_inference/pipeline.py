@@ -14,6 +14,7 @@ from time import perf_counter
 from typing import Any
 
 from ocrmd_inference.tasks import DEFAULT_TASK, TASKS
+from ocrmd_utils import write_json_atomic
 
 
 class InferenceError(Exception):
@@ -55,9 +56,7 @@ class InferenceResult:
 
 
 def _save_metadata(output: Path, metadata: dict[str, Any]) -> None:
-    temporary = output / "metadata.json.tmp"
-    temporary.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(output / "metadata.json")
+    write_json_atomic(output / "metadata.json", metadata)
 
 
 def _prepare_image(path: Path):

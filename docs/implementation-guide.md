@@ -355,7 +355,18 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 同类资源通过 [resources.toml](../src/ocrmd_bootstrap/resources.toml) 登记，或使用 `--catalog` 扩展；按平台与策略组合支持 `hf + snapshot`、`gh + git`、`hf + parquet_lines`。资源名称是稳定的锁记录键，不等同于推理和评测的业务角色；物理目录统一按平台、仓库及解析 SHA 组织。配置字段和示例见[资源登记](cli.md#21-登记自定义资源)。
 
-`config.py` 读取和验证目录，`bootstrap.py` 按平台与策略分派，`files.py` 统一生成资源路径，`lines.py` 负责行图格式和恢复，`manifest.py` 只读写当前锁格式，`migration.py` 集中处理历史清单与目录迁移，`interactive.py` 负责终端选择。库入口为 `load_catalog`、`ResourceSpec`、`InitOptions(resources=...)`、`initialize`、`migrate_resources`，配置和依赖显式传入；仍共用原分发项目，无新增功能包或第三方依赖。
+`config.py` 读取和验证目录，`bootstrap.py` 按平台与策略分派，`files.py` 统一生成资源路径，`lines.py` 负责行图格式和恢复，`manifest.py` 只读写当前锁格式，`migration.py` 集中处理历史清单与目录迁移，`interactive.py` 负责终端选择。库入口为 `load_catalog`、`ResourceSpec`、`InitOptions(resources=...)`、`initialize`、`migrate_resources`，配置和依赖显式传入。
+
+跨包公共服务位于 [ocrmd_utils](../src/ocrmd_utils/)，只依赖标准库与 Rich，不反向导入 CLI、同步、推理或评测包；与其他包共用根项目配置并一同构建。公开接口从 `ocrmd_utils` 导入：
+
+| 接口 | 职责与调用约束 |
+| --- | --- |
+| `progress_task` | 通用计数进度上下文，返回 Rich `Progress` 与任务 ID；日志和进度共用终端，非终端关闭动态条 |
+| `get_logger`、`configure_logging` | 获取项目日志器及显式初始化 Rich handler；CLI 自动初始化，库调用方按需初始化；不配置根日志器及第三方库，不创建日志文件 |
+| `write_json_atomic` | 统一 UTF-8、中文、缩进及末尾换行格式，经同目录 `.tmp` 文件原子替换；父目录创建、写入互斥与业务状态由调用方负责 |
+| `valid_relative_path`、`resolve_within` | 分别校验跨平台相对路径语法、解析目录包含关系；公共层使用标准异常，业务包保留自己的异常转换和存在性要求 |
+
+资源清单 schema、平台路径命名、迁移、图片与标注处理、推理元数据和评测报告结构不属于公共工具，仍由相应业务包维护。
 
 CASIA 是辅助行级文字识别数据，不提供整页 Markdown 结构监督。前缀子集用于流程验证，不直接构成正式实验抽样方案，当前 benchmark 不直接读取其 TSV。
 

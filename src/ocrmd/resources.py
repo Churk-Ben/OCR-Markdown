@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ocrmd_bootstrap import DEFAULT_MODEL, check_model_files, load_manifest, resource_record
 from ocrmd_inference import InferenceError, ModelSpec
+from ocrmd_utils import resolve_within
 
 
 def model_from_workspace(workspace: Path, *, baseline: bool = False) -> ModelSpec:
@@ -13,8 +14,7 @@ def model_from_workspace(workspace: Path, *, baseline: bool = False) -> ModelSpe
     if model.get("kind") != "model" or model.get("status") != "ready":
         raise InferenceError("模型尚未就绪，请先执行 ocrmd sync --resources ovisocr3")
     try:
-        directory = (workspace / model["local_path"]).resolve()
-        directory.relative_to(workspace)
+        directory = resolve_within(workspace, model["local_path"])
         if not check_model_files(directory, model["files"]):
             raise InferenceError("模型文件缺失或大小不符，请重新执行 ocrmd sync --resources ovisocr3")
         if baseline and model["repo_id"] != DEFAULT_MODEL:

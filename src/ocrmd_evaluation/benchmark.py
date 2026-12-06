@@ -10,6 +10,9 @@ from ocrmd_evaluation.dataset import EvaluationError, load_samples
 from ocrmd_evaluation.metrics import normalize, score
 from ocrmd_inference import InferenceError, InferenceOptions, ModelSpec, infer
 from ocrmd_inference.transformers_backend import TransformersGenerator
+from ocrmd_utils import get_logger, write_json_atomic
+
+logger = get_logger("evaluation")
 
 
 @dataclass(frozen=True)
@@ -30,9 +33,7 @@ class BenchmarkOptions:
 
 
 def _save(output: Path, report: dict) -> None:
-    temporary = output / "report.json.tmp"
-    temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(output / "report.json")
+    write_json_atomic(output / "report.json", report)
 
 
 def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
@@ -105,7 +106,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
     generator = generator or TransformersGenerator()
     try:
         for index, sample in enumerate(samples):
-            print(f"[{index + 1}/{len(samples)}] {sample.name}", flush=True)
+            logger.info("[%s/%s] %s", index + 1, len(samples), sample.name)
             run_output = output / "samples" / f"{index:05d}"
             row = {"name": sample.name, "output": run_output.relative_to(output).as_posix()}
             prediction = ""

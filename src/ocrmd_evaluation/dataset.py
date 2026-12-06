@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from ocrmd_utils import resolve_within
+
 
 class EvaluationError(Exception):
     """评测资源或参数不符合约定。"""
@@ -19,8 +21,11 @@ class Sample:
 
 
 def _local_file(root: Path, value: str) -> Path:
-    path = (root / value).resolve()
-    if not path.is_relative_to(root.resolve()) or not path.is_file():
+    try:
+        path = resolve_within(root, value)
+    except ValueError as exc:
+        raise EvaluationError(f"样本路径必须是数据目录内的现有文件：{value}") from exc
+    if not path.is_file():
         raise EvaluationError(f"样本路径必须是数据目录内的现有文件：{value}")
     return path
 

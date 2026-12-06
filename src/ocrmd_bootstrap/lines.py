@@ -9,7 +9,9 @@ from ocrmd_bootstrap.config import InitOptions, ResourceSpec
 from ocrmd_bootstrap.errors import InitError
 from ocrmd_bootstrap.files import resource_directory, safe_file_path
 from ocrmd_bootstrap.manifest import resource_record, save_manifest
-from ocrmd_bootstrap.progress import resource_progress
+from ocrmd_utils import get_logger, progress_task, write_json_atomic
+
+logger = get_logger("bootstrap.lines")
 
 HEADER = ("split", "index", "image", "text")
 
@@ -32,7 +34,7 @@ def _read_labels(directory: Path, resource: ResourceSpec) -> tuple[dict, bool]:
     try:
         with (
             path.open(newline="", encoding="utf-8") as handle,
-            resource_progress(f"校验 {resource.name} 行图", None, unit="行") as (progress, task),
+            progress_task(f"校验 {resource.name} 行图", None, unit="行") as (progress, task),
         ):
             reader = csv.reader(handle, delimiter="\t", strict=True)
             if tuple(next(reader, ())) != HEADER:
@@ -88,10 +90,7 @@ def _write_labels(directory: Path, rows: dict) -> None:
 
 
 def _write_meta(directory: Path, meta: dict) -> None:
-    path = directory / "meta.json"
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    write_json_atomic(directory / "meta.json", meta)
 
 
 def _iter_rows(resource: ResourceSpec, revision: str, split: str, endpoint: str, existing: set[int], limit: int | None):
@@ -224,9 +223,9 @@ def export_lines(options: InitOptions, workspace: Path, manifest: dict, resource
                 if limit is not None and all(index in existing for index in range(limit)):
                     continue
                 iterator = _iter_rows(resource, revision, split, options.endpoint, existing, limit)
-                print(f"准备导出 {resource.name}/{split}…", flush=True)
+                logger.info("准备导出 %s/%s…", resource.name, split)
                 try:
-                    with resource_progress(
+                    with progress_task(
                         f"导出 {resource.name}/{split}",
                         limit,
                         completed=sum(limit is None or index < limit for index in existing),
@@ -252,7 +251,7 @@ def export_lines(options: InitOptions, workspace: Path, manifest: dict, resource
                             if len(rows) % 500 == 0:
                                 _write_labels(directory, rows)
                                 if progress.disable:
-                                    print(f"{resource.name} 已导出 {len(rows)} 行", flush=True)
+                                    logger.info("%s 已导出 %s 行", resource.name, len(rows))
                 finally:
                     iterator.close()
                     _write_labels(directory, rows)
@@ -280,4 +279,4 @@ def export_lines(options: InitOptions, workspace: Path, manifest: dict, resource
         raise InitError(f"{resource.name} 导出未完成，再次执行相同命令可继续：{exc}") from exc
     record.update(counts=counts, status="ready")
     save_manifest(workspace, manifest)
-    print(f"{resource.name} 已就绪：{directory}\n计数：{counts}", flush=True)
+    logger.info("%s 已就绪：%s\n计数：%s", resource.name, directory, counts)
