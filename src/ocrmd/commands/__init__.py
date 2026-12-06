@@ -1,6 +1,7 @@
 """项目内置子命令的显式注册表。"""
 
+from ocrmd.commands.baseline import BASELINE_COMMAND
 from ocrmd.commands.infer import INFER_COMMAND
 from ocrmd.commands.init import INIT_COMMAND
 
-COMMANDS = (INIT_COMMAND, INFER_COMMAND)
+COMMANDS = (INIT_COMMAND, INFER_COMMAND, BASELINE_COMMAND)

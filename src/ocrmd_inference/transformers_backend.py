@@ -2,17 +2,27 @@
 
 from pathlib import Path
 from time import perf_counter
+from typing import Protocol
 
-from ocrmd_inference.pipeline import InferenceError, InferenceOptions
+from ocrmd_inference.pipeline import InferenceError
 
 
-def generate(image, prompt: str, model_path: Path, options: InferenceOptions) -> tuple[str, dict]:
+class GenerationSettings(Protocol):
+    """生成所需设备、长度与图像预算，由调用方显式提供。"""
+
+    device: str
+    max_new_tokens: int
+    min_pixels: int
+    max_pixels: int
+
+
+def generate(image, prompt: str, model_path: Path, settings: GenerationSettings) -> tuple[str, dict]:
     """仅解码回答 token，以结束 token 和生成预算区分完成与截断。"""
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor, GenerationConfig
 
     started = perf_counter()
-    device = "cuda" if options.device == "auto" and torch.cuda.is_available() else options.device
+    device = "cuda" if settings.device == "auto" and torch.cuda.is_available() else settings.device
     if device == "auto":
         device = "cpu"
     if device == "cuda" and not torch.cuda.is_available():
@@ -34,7 +44,7 @@ def generate(image, prompt: str, model_path: Path, options: InferenceOptions) ->
         text=[formatted],
         images=[image],
         return_tensors="pt",
-        images_kwargs={"min_pixels": options.min_pixels, "max_pixels": options.max_pixels},
+        images_kwargs={"min_pixels": settings.min_pixels, "max_pixels": settings.max_pixels},
     ).to(device)
     input_tokens = inputs["input_ids"].shape[1]
     eos_ids = model.generation_config.eos_token_id
@@ -43,7 +53,7 @@ def generate(image, prompt: str, model_path: Path, options: InferenceOptions) ->
     if not eos_ids:
         raise InferenceError("模型缺少生成结束 token 配置")
     generation_config = GenerationConfig(
-        max_new_tokens=options.max_new_tokens,
+        max_new_tokens=settings.max_new_tokens,
         do_sample=False,
         use_cache=True,
         eos_token_id=eos_ids,
@@ -64,7 +74,7 @@ def generate(image, prompt: str, model_path: Path, options: InferenceOptions) ->
     finish_reason = (
         "eos"
         if answer_ids and answer_ids[-1] in eos_ids
-        else ("length" if len(answer_ids) >= options.max_new_tokens else "unknown")
+        else ("length" if len(answer_ids) >= settings.max_new_tokens else "unknown")
     )
     return text, {
         "device": device,

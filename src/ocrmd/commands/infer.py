@@ -11,7 +11,7 @@ from ocrmd.command import Argument, Command, positive_int
 from ocrmd_inference import InferenceError, InferenceOptions, ModelSpec, infer
 
 
-def _model_from_workspace(workspace: Path) -> ModelSpec:
+def model_from_workspace(workspace: Path) -> ModelSpec:
     manifest = load_manifest(workspace)
     model = manifest.get("model", {})
     if model.get("status") != "ready":
@@ -31,7 +31,7 @@ def run(args: argparse.Namespace) -> int:
     workspace = args.workspace.expanduser().resolve()
     output = args.output or workspace / "runs" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{uuid4().hex[:8]}"
     try:
-        model = _model_from_workspace(workspace)
+        model = model_from_workspace(workspace)
         print(f"模型：{model.repo_id}@{model.revision}\n结果目录：{output}", flush=True)
         result = infer(
             InferenceOptions(
