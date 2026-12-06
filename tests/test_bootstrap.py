@@ -201,7 +201,14 @@ def test_all_resources_resume_after_dataset_failure(source_repo, model_service):
         return successful_download(**kwargs)
 
     download.side_effect = fail_dataset
-    arguments = ["sync", "--all", "--workspace", str(opts.workspace), "--olmocr-revision", opts.resources[0].revision]
+    arguments = [
+        "sync",
+        "--all",
+        "--workspace",
+        str(opts.workspace),
+        "--revision",
+        f"olmocr={opts.resources[0].revision}",
+    ]
     assert main(arguments) == 1
     assert record(opts.workspace, "olmocr")["status"] == record(opts.workspace, "ovisocr3")["status"] == "ready"
     assert record(opts.workspace, "omnidocbench")["status"] == "downloading"
@@ -238,7 +245,7 @@ def test_migration_preserves_records_and_retries_pinned_download(tmp_path, model
     assert not (tmp_path / "lock.json").exists()
     assert path.read_bytes() == original
     api.dataset_info.side_effect = AssertionError("已有版本不应重新解析")
-    assert main(["sync", "--workspace", str(tmp_path), "--only", "dataset", "--datasets", "omnidocbench"]) == 0
+    assert main(["sync", "--workspace", str(tmp_path), "--resources", "omnidocbench"]) == 0
     download.assert_called_once()
     saved = manifests.load_manifest(tmp_path)
     for name, expected in (("ovisocr3", model), ("olmocr", source), ("casia", casia)):

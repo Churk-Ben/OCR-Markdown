@@ -14,26 +14,12 @@ from ocrmd_bootstrap.interactive import choose_resources, confirm_plan, display_
 
 def _catalog(args):
     catalog = load_catalog(args.catalog)
-    overrides = list(args.revision or ())
-    for name, value in (
-        ("ovisocr3", args.model_revision),
-        ("olmocr", args.olmocr_revision),
-        ("omnidocbench", args.dataset_revision),
-    ):
-        if value is not None:
-            overrides.append(f"{name}={value}")
-    if args.model_id is not None:
-        catalog["ovisocr3"] = replace(catalog["ovisocr3"], source=args.model_id)
-    for entry in overrides:
+    for entry in args.revision or ():
         name, separator, revision = entry.partition("=")
         if not separator or name not in catalog or not revision:
             raise InitError("--revision 使用 资源名=版本，资源名必须已登记")
         catalog[name] = replace(catalog[name], revision=revision)
-    limits = list(args.limit or ())
-    for split, value in (("train", args.casia_train_limit), ("test", args.casia_test_limit)):
-        if value is not None:
-            limits.append(f"casia:{split}={value}")
-    for entry in limits:
+    for entry in args.limit or ():
         target, separator, count = entry.partition("=")
         name, colon, split = target.partition(":")
         if not separator or not colon or name not in catalog or split not in catalog[name].splits:
@@ -49,29 +35,12 @@ def _catalog(args):
 
 
 def _selection(args, catalog):
-    if sum((bool(args.resources), args.all, args.only is not None)) > 1:
-        raise InitError("--resources、--all、--only 不能混用")
-    if args.datasets and (args.resources or args.all or args.only not in {None, "dataset", "all"}):
-        raise InitError("--datasets 只能单用或配合 --only dataset/all")
+    if args.resources and args.all:
+        raise InitError("--resources 与 --all 不能混用")
     if args.resources:
         names = args.resources
-    elif args.datasets:
-        unknown = [name for name in args.datasets if name not in catalog or catalog[name].kind != "dataset"]
-        if unknown:
-            raise InitError(f"未知数据集：{', '.join(unknown)}")
-        names = [
-            name
-            for name, spec in catalog.items()
-            if (args.only == "all" and spec.kind != "dataset") or name in args.datasets
-        ]
-    elif args.all or args.only == "all":
+    elif args.all:
         names = list(catalog)
-    elif args.only:
-        names = [
-            name
-            for name, spec in catalog.items()
-            if (name == "casia" if args.only == "casia" else spec.kind == args.only)
-        ]
     else:
         return None
     unknown = [name for name in names if name not in catalog]
@@ -84,7 +53,7 @@ def run(args: argparse.Namespace) -> int:
     """无选择时使用终端交互；非终端必须明确指定资源，不隐式下载。"""
     try:
         if args.migrate_lock:
-            if args.list or args.resources or args.all or args.only or args.datasets or args.interactive:
+            if args.list or args.resources or args.all or args.interactive:
                 raise InitError("--migrate-lock 不与资源选择或列表操作混用")
             if args.dry_run:
                 from ocrmd_bootstrap import load_manifest
@@ -100,7 +69,7 @@ def run(args: argparse.Namespace) -> int:
             endpoint=args.endpoint,
             max_workers=args.max_workers,
             dry_run=args.dry_run,
-            full=args.full or args.casia_full,
+            full=args.full,
         )
         if args.list:
             display_catalog(catalog, options)
@@ -157,20 +126,5 @@ SYNC_COMMAND = Command(
         ),
         Argument(("--max-workers",), {"type": positive_int, "default": 4, "help": "Hub 快照并发文件数（默认 4）"}),
         Argument(("--dry-run",), {"action": "store_true", "help": "仅预览，不联网、不写文件；未选择时预览整个目录"}),
-        Argument(
-            ("--only",),
-            {
-                "choices": ("all", "model", "source", "dataset", "casia"),
-                "help": "兼容资源类别选择；建议改用 --resources",
-            },
-        ),
-        Argument(("--datasets",), {"nargs": "+", "help": "兼容数据集名称选择"}),
-        Argument(("--model-id",), {"help": argparse.SUPPRESS}),
-        Argument(("--model-revision",), {"help": argparse.SUPPRESS}),
-        Argument(("--olmocr-revision",), {"help": argparse.SUPPRESS}),
-        Argument(("--dataset-revision",), {"help": argparse.SUPPRESS}),
-        Argument(("--casia-train-limit",), {"type": positive_int, "help": argparse.SUPPRESS}),
-        Argument(("--casia-test-limit",), {"type": positive_int, "help": argparse.SUPPRESS}),
-        Argument(("--casia-full",), {"action": "store_true", "help": argparse.SUPPRESS}),
     ),
 )
