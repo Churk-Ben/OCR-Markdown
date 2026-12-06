@@ -20,14 +20,21 @@ def _read_labels(directory: Path, resource: ResourceSpec) -> tuple[dict, bool]:
     path = directory / "labels.tsv"
     if not path.exists():
         return {}, False
+    with path.open("rb") as handle:
+        complete_tail = False
+        if handle.seek(0, 2):
+            handle.seek(-1, 2)
+            complete_tail = handle.read(1) == b"\n"
     rows = {}
     valid = True
+    last_key = None
     try:
         with path.open(newline="", encoding="utf-8") as handle:
             reader = csv.reader(handle, delimiter="\t", strict=True)
             if tuple(next(reader, ())) != HEADER:
                 raise InitError(f"{path} 的表头不受支持，不会覆盖")
             for parts in reader:
+                last_key = None
                 if len(parts) != 4:
                     valid = False
                     continue
@@ -52,8 +59,14 @@ def _read_labels(directory: Path, resource: ResourceSpec) -> tuple[dict, bool]:
                     valid = False
                     continue
                 rows[key] = (split, index, image, text)
+                last_key = key
     except (csv.Error, UnicodeError):
         valid = False
+        last_key = None
+    if not complete_tail:
+        valid = False
+        if last_key is not None:
+            rows.pop(last_key)
     return rows, valid
 
 

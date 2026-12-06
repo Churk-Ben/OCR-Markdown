@@ -290,6 +290,11 @@ def test_casia_resume_repairs_missing_images_and_partial_labels(tmp_path, model_
     assert missing.is_file()
     parsed, valid = lines._read_labels(directory, resource)
     assert valid and len(parsed) == 3
+    labels = directory / "labels.tsv"
+    labels.write_bytes(labels.read_bytes()[:-2])
+    initialize(opts)
+    parsed, valid = lines._read_labels(directory, resource)
+    assert valid and parsed[("train", 1)][3] == "train-1"
     initialize(replace(opts, full=True))
     assert record(tmp_path, "casia")["counts"] == {"train": 4, "test": 2}
     monkeypatch.setattr(lines, "_iter_rows", Mock(side_effect=AssertionError("不应重新读取完整数据")))
