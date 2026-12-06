@@ -2,6 +2,12 @@
 
 ## 2026-12-06
 
+### 同步项目文档与命令职责
+
+- 经用户授权，将 [README](../../README.md) 的当前命令示例统一为 `sync`，补充 `infer --model`、`benchmark --baseline/--model`、结果目录及完整 checkpoint 限制，区分资源同步与 `uv sync` 依赖安装。
+- 同步 [AGENTS.md](../../AGENTS.md) 的三个命令职责、资源清单说明和当前实际入口；[实施指导](../implementation-guide.md) 统一使用资源同步表述。历史记录中的旧命令名保留，不改变当时的验收事实。
+- 验收：核对命令注册表、参数声明及项目脚本入口，当前使用文档无旧 `init` CLI 引用；文档相对链接、Markdown 围栏及 `git diff --check` 通过。仅修改文档，未新增或运行代码测试。
+
 ### 将资源命令更名为 sync
 
 - 将 `ocrmd init` 更名为 `ocrmd sync`，命令模块更名为 `commands/sync.py`，注册常量改为 `SYNC_COMMAND`；不保留旧 CLI 别名。

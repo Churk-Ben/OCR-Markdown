@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | olmOCR | 提交 `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` 的源码 | 文末链接固定到该提交，不能将结论自动外推到其他版本 |
 | OvisOCR3 | 官方模型卡、`config.json` 和任务提示词 | 链接指向可变的 `main`；实施时应固定模型 revision |
-| 本地项目 | 现有 `pyproject.toml`、初始化与推理工具和 `AGENTS.md` | Python 要求为 `>=3.12`；下载、推理与开发依赖已锁定，训练依赖待确定 |
+| 本地项目 | 现有 `pyproject.toml`、资源同步与推理工具和 `AGENTS.md` | Python 要求为 `>=3.12`；下载、推理与开发依赖已锁定，训练依赖待确定 |
 | 兼容性与效果 | 静态源码审阅及单张图片 CPU 推理实测 | 已验证本地模型加载和生成；尚未验证 GPU、训练梯度、正式吞吐和微调收益 |
 
 实施时记录上游 commit、模型 revision、依赖版本、数据版本、提示词版本和规范化规则版本。不能将模型配置中的版本字符串直接当成最低兼容版本承诺。
@@ -347,7 +347,7 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 ### 13.1 使用方式
 
-在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源初始化逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/sync.py` 仅负责参数转换与错误处理。
+在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源同步逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/sync.py` 仅负责参数转换与错误处理。
 
 ```bash
 # 安装锁定的项目与开发依赖
@@ -440,7 +440,7 @@ uv build
 | 位置 | 职责 |
 | --- | --- |
 | `src/ocrmd/command.py` | `Argument` 参数声明、`Command` 命令或命令组及递归注册 |
-| `src/ocrmd/commands/sync.py` | 初始化参数、`InitOptions` 转换与初始化错误处理 |
+| `src/ocrmd/commands/sync.py` | 资源同步参数、`InitOptions` 转换与同步错误处理 |
 | `src/ocrmd/commands/__init__.py` | 通过 `COMMANDS` 元组显式组合内置命令 |
 | `src/ocrmd/cli.py` | 全局参数、解析器构造和所选命令的分发 |
 
@@ -463,7 +463,7 @@ uv build
 
 推理逻辑位于与主包并列的 `src/ocrmd_inference/`，不依赖 CLI；`src/ocrmd/commands/infer.py` 负责转换参数，`src/ocrmd/resources.py` 负责选择初始化模型或本地 checkpoint。所有包统一通过根目录 `pyproject.toml` 构建。库接口为 `infer(InferenceOptions(...))`，模型位置与来源由 `ModelSpec` 显式传入。
 
-推理使用 Transformers 后端，锁定 Transformers `5.10.1`、PyTorch `2.11.0` 和 torchvision `0.26.0`。torchvision 是模型 processor 加载所需的依赖。初始化及帮助命令不导入这些推理依赖。
+推理使用 Transformers 后端，锁定 Transformers `5.10.1`、PyTorch `2.11.0` 和 torchvision `0.26.0`。torchvision 是模型 processor 加载所需的依赖。资源同步及帮助命令不导入这些推理依赖。
 
 ```bash
 # 按锁文件安装推理依赖；Linux 的 PyPI PyTorch 分发包含 CUDA 依赖
@@ -625,6 +625,6 @@ OmniDocBench 默认筛选 `data_source=note` 且 `language=simplified_chinese`�
 - [S13：olmOCR 基准测试类型与默认规则](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/bench/tests.py)
 - [S14：PDF 过滤器](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/filter/filter.py)
 - [S15：GRPO 训练](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/train/grpo_train.py)
-- [Hugging Face Hub 下载 API](https://huggingface.co/docs/huggingface_hub/package_reference/file_download)：初始化工具使用 `snapshot_download` 与 `hf_hub_download`。
+- [Hugging Face Hub 下载 API](https://huggingface.co/docs/huggingface_hub/package_reference/file_download)：资源同步工具使用 `snapshot_download` 与 `hf_hub_download`。
 
 项目约束见 [AGENTS.md](../AGENTS.md)；实现变更与验收记录按 Git author 写入 [CHANGELOG/](CHANGELOG/) 下的 `<name>.log.md`。

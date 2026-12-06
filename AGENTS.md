@@ -16,13 +16,14 @@
 
 ## 项目基础信息
 
-- OCR-Markdown 是面向手写笔记识别与 Markdown 重建的课程设计项目，命令行入口为 `ocrmd`，兼容入口为 `ocr_markdown`。
+- OCR-Markdown 是面向手写笔记识别与 Markdown 重建的课程设计项目，命令行入口为 `ocrmd`，模块入口为 `python -m ocrmd`。
+- `sync` 负责按选定版本准备和复用资源，`infer` 是可选择模型及任务的单页推理入口，`benchmark` 负责批量评测；`benchmark --baseline` 选择原始基座模型，当前字符序列指标不等同于官方 OmniDocBench 总分。
 - 技术路线为复用 olmOCR 的训练与推理基础设施，适配并微调 OvisOCR3；优先完成原模型推理基线、小样本训练闭环和 SFT 效果评测。
 - 输出应忠实保留原笔记内容及组织关系；允许确定性的 Markdown 语法规范化，不默认润色、纠错、摘要或补写。
 - 项目使用 Python `>=3.12`、`uv` 管理环境与依赖；主包位于 `src/ocrmd/`，测试位于 `tests/`。
 - 命令通过 `command.py` 中的 `Argument`、`Command` 声明，并在 `commands/__init__.py` 中显式注册；业务实现与命令行参数处理分离。
 - 实施边界和阶段验收见 [实施指导](docs/implementation-guide.md)，已完成变更及验证范围见[各作者变更记录](docs/CHANGELOG/)；判断功能是否可用时以实际代码和验收证据为准。
-- 默认资源目录为 `.ocrmd/`，保存下载模型、上游源码和初始化清单；模型权重、下载缓存及实验产物不应提交到 Git。
+- 默认资源目录为 `.ocrmd/`，保存下载模型、数据集、上游源码和资源清单 `init.json`；模型权重、下载缓存及实验产物不应提交到 Git。
 
 ## 模块化约定
 

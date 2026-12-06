@@ -26,20 +26,27 @@
 
 ## 当前状态
 
-已实现资源初始化和 OvisOCR3 单张图片推理，支持保存 Markdown、图片裁剪及运行元数据。
-已验证 CPU 推理闭环；GPU、正式效果评测和训练尚未验证。
+已实现资源同步、可选择完整本地 checkpoint 的单张图片推理，以及批量字符序列评测。
+已验证 CPU 单页推理和小样本评测链路；真实微调 checkpoint、正式效果评测和训练尚未验证。
 
 ## 命令行
 
-需要 Python `>=3.12` 和 `uv`；默认 `init` 获取上游源码还需要 `git` 与 `gh`。
+需要 Python `>=3.12` 和 `uv`；`ocrmd sync` 获取上游源码还需要 `git` 与 `gh`。
 
 ```bash
 uv sync --locked --extra inference                       # 安装推理依赖
-uv run --no-sync ocrmd init                              # 准备模型和上游源码
-uv run --no-sync ocrmd infer notes.jpg --device cuda      # 单张图片推理
+uv run --no-sync ocrmd sync                              # 准备模型、数据集和上游源码
+uv run --no-sync ocrmd infer notes.jpg                   # 使用默认模型进行单张图片推理
+uv run --no-sync ocrmd infer notes.jpg --model experiments/checkpoint-1000
+uv run --no-sync ocrmd benchmark --baseline              # 评测原始基座模型
+uv run --no-sync ocrmd benchmark --model experiments/checkpoint-1000
 ```
 
-结果默认保存到 `.ocrmd/runs/`；参数见 `ocrmd --help` 和 `ocrmd infer --help`，CPU 安装方式见[实施指导](docs/implementation-guide.md#151-安装与调用)。
+`sync` 按选定版本补齐或复用资源，不自动追踪远端最新版；`uv sync` 则负责安装 Python 依赖。
+`infer --task` 可切换识别任务，默认转 Markdown；`--model` 暂只接受完整模型，不直接加载 LoRA adapter。
+推理结果默认保存到 `.ocrmd/runs/`，评测报告保存到 `.ocrmd/benchmarks/`；`-o` 均指定新目录。
+`benchmark` 默认评测 70 页简体中文笔记，可用 `--limit 2` 验证流程；当前指标不是 OmniDocBench 官方总分。
+参数见各命令的 `--help`；CPU 安装和评测说明见[实施指导](docs/implementation-guide.md#151-安装与调用)。
 
 ## 实施顺序
 
@@ -55,7 +62,7 @@ uv run --no-sync ocrmd infer notes.jpg --device cuda      # 单张图片推理
 - [项目约束](AGENTS.md)：编码、提交和文档维护约定。
 - [变更与验收记录](docs/CHANGELOG/)。
 
-指导文档的 olmOCR 源码分析固定到提交 `f7cfe4c22098`；模型 revision 由 `init` 解析并记录，推理依赖已锁定。
+指导文档的 olmOCR 源码分析固定到提交 `f7cfe4c22098`；默认模型 revision 由 `sync` 解析并记录，推理依赖已锁定。
 
 ## 许可与来源
 
