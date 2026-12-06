@@ -4,9 +4,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from ocrmd.bootstrap import InitError
 from ocrmd.command import Argument, Command, positive_int
 from ocrmd.commands.infer import model_from_workspace
+from ocrmd_bootstrap import InitError
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, OcrOptions, recognize
 
 

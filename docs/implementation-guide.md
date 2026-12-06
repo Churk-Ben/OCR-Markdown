@@ -347,7 +347,7 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 ### 13.1 使用方式
 
-在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。
+在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。资源初始化逻辑位于与主包并列的 `src/ocrmd_bootstrap/`，不依赖 CLI；`src/ocrmd/commands/init.py` 仅负责参数转换与错误处理。
 
 ```bash
 # 安装锁定的项目与开发依赖

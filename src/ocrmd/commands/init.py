@@ -5,7 +5,8 @@ import os
 import sys
 from pathlib import Path
 
-from ocrmd.bootstrap import (
+from ocrmd.command import Argument, Command, positive_int
+from ocrmd_bootstrap import (
     DEFAULT_DATASET_REVISION,
     DEFAULT_MODEL,
     DEFAULT_OLMOCR_COMMIT,
@@ -13,7 +14,6 @@ from ocrmd.bootstrap import (
     InitOptions,
     initialize,
 )
-from ocrmd.command import Argument, Command, positive_int
 
 
 def run(args: argparse.Namespace) -> int:

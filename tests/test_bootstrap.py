@@ -8,9 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from ocrmd import bootstrap
-from ocrmd.bootstrap import InitError, InitOptions, initialize
 from ocrmd.cli import main
+from ocrmd_bootstrap import InitError, InitOptions, bootstrap, initialize
 
 MODEL_SHA = "a" * 40
 

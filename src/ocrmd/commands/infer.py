@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from ocrmd.bootstrap import InitError, check_model_files, load_manifest
 from ocrmd.command import Argument, Command, positive_int
+from ocrmd_bootstrap import InitError, check_model_files, load_manifest
 from ocrmd_inference import InferenceError, InferenceOptions, ModelSpec, infer
 
 
