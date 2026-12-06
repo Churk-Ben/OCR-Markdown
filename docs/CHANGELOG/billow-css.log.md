@@ -2,6 +2,11 @@
 
 ## 2026-12-06
 
+### CASIA 同步文档
+
+- README 补充 CASIA 资源同步说明：`--only casia`、默认 8,000 条训练行加 2,000 条测试行、导出目录与 `--casia-full`，并在来源与许可中标注 CASIA-HWDB2-line。
+- 验收：仅文档改动，`pytest` 28 项与 Ruff 检查通过。
+
 ### CASIA 手写行图同步
 
 - 在 `ocrmd_bootstrap` 登记 `Teklia/CASIA-HWDB2-line`（固定提交 `2974a15ceab0657047a28d2a71b76bd7544d4663`），`ocrmd sync` 增加 `--only casia`、`--casia-full`、`--casia-train-limit`（默认 8000）与 `--casia-test-limit`（默认 2000）。

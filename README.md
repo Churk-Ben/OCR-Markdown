@@ -26,7 +26,7 @@
 
 ## 当前状态
 
-已实现资源同步、可选择完整本地 checkpoint 的单张图片推理，以及批量字符序列评测。
+已实现资源同步（模型、OmniDocBench、CASIA 手写行图）、可选择完整本地 checkpoint 的单张图片推理，以及批量字符序列评测。
 已验证 CPU 单页推理和小样本评测链路；真实微调 checkpoint、正式效果评测和训练尚未验证。
 
 ## 命令行
@@ -35,7 +35,9 @@
 
 ```bash
 uv sync --locked --extra inference                       # 安装推理依赖
-uv run --no-sync ocrmd sync                              # 准备模型、数据集和上游源码
+uv run --no-sync ocrmd sync                              # 准备模型、OmniDocBench、CASIA 和上游源码
+uv run --no-sync ocrmd sync --only casia                 # 同步 1 万行 CASIA 手写子集
+uv run --no-sync ocrmd sync --only casia --casia-full    # 补齐完整 CASIA split
 uv run --no-sync ocrmd infer notes.jpg                   # 使用默认模型进行单张图片推理
 uv run --no-sync ocrmd infer notes.jpg --model experiments/checkpoint-1000
 uv run --no-sync ocrmd benchmark --baseline              # 评测原始基座模型
@@ -45,6 +47,11 @@ uv run --no-sync ocrmd benchmark --model experiments/checkpoint-1000
 `sync` 按选定版本补齐或复用资源，不自动追踪远端最新版；`uv sync` 则负责安装 Python 依赖。
 `infer --task` 可切换识别任务，默认转 Markdown；`--model` 暂只接受完整模型，不直接加载 LoRA adapter。
 推理结果默认保存到 `.ocrmd/runs/`，评测报告保存到 `.ocrmd/benchmarks/`；`-o` 均指定新目录。
+
+`sync --only casia` 默认导出 CASIA-HWDB2-line 的 8,000 条训练行和 2,000 条测试行，写入
+`.ocrmd/datasets/Teklia/CASIA-HWDB2-line/<提交>/`：`images/{train,test}/*.png` 为行图，
+`labels.tsv` 记录 split、行号、相对路径与文本，`meta.json` 记录版本和计数；`--casia-full`
+在同一目录补齐完整 split，已导出的行会跳过。
 `benchmark` 默认评测 70 页简体中文笔记，可用 `--limit 2` 验证流程；当前指标不是 OmniDocBench 官方总分。
 参数见各命令的 `--help`；CPU 安装和评测说明见[实施指导](docs/implementation-guide.md#151-安装与调用)。
 
@@ -68,3 +75,4 @@ uv run --no-sync ocrmd benchmark --model experiments/checkpoint-1000
 
 项目采用 [Apache-2.0 许可证](LICENSE)。
 olmOCR 与 OvisOCR3 分别提供框架参考和模型基础；后续复用应保留来源及相关许可信息。
+CASIA-HWDB2-line 取自 Hugging Face 镜像 [Teklia/CASIA-HWDB2-line](https://huggingface.co/datasets/Teklia/CASIA-HWDB2-line)，原始数据为 CASIA-HWDB2，仅限非商业科研用途，使用前请核对原始条款。
