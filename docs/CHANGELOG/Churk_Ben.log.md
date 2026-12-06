@@ -2,6 +2,13 @@
 
 ## 2026-12-06
 
+### 切换本机 CUDA 推理环境
+
+- 将项目虚拟环境从 CPU 分发切换为 `torch 2.11.0+cu130`、`torchvision 0.26.0+cu130`，保持基础版本不变。普通依赖使用清华 PyPI 镜像，CUDA 轮子从 PyTorch 官方 cu130 源获取；未修改全局镜像、项目依赖声明或锁文件，后续使用 `uv run --no-sync` 保留该环境。
+- 安装前确认两页 CPU 评测已结束；未中断评测，也未覆盖原报告。`uv pip check` 通过；CUDA 13.0 可用，识别 RTX 5070（计算能力 12.0），CUDA 矩阵乘法和 torchvision NMS 验证通过。
+- 用默认像素预算运行 `benchmark --baseline --limit 1 --device cuda --max-new-tokens 64`，实际设备为 CUDA、精度为 bfloat16，生成 64 tokens 后以 partial/length 结束，退出码 3；生成阶段约 18.2 秒，CUDA 峰值已分配显存约 2.53 GiB。产物位于 `.ocrmd/validation/cuda-install-cu130/`，不纳入 Git。
+- 本次仅验证环境和单图执行链路，未运行完整质量评测或测定加速比；未安装可选 fast-path 扩展，原有加速算子与 temperature 警告仍可能出现，不影响本次 CUDA 验证。未新增测试或更改推理代码。
+
 ### 同步项目文档与命令职责
 
 - 经用户授权，将 [README](../../README.md) 的当前命令示例统一为 `sync`，补充 `infer --model`、`benchmark --baseline/--model`、结果目录及完整 checkpoint 限制，区分资源同步与 `uv sync` 依赖安装。
