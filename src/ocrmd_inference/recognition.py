@@ -83,8 +83,8 @@ def recognize(options: OcrOptions) -> OcrResult:
     """校验输入并执行一次识别；模型文本原样返回，不做清理或改写。"""
     if options.task not in TASKS:
         raise InferenceError(f"不支持的任务：{options.task}")
-    if options.device not in {"auto", "cpu", "cuda"}:
-        raise InferenceError("设备必须为 auto、cpu 或 cuda")
+    if options.device not in {"auto", "cpu", "cuda", "mps"}:
+        raise InferenceError("设备必须为 auto、cpu、cuda 或 mps")
     if options.max_new_tokens < 1:
         raise InferenceError("生成 token 上限必须大于零")
     image_path = options.image.expanduser().resolve()

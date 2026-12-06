@@ -118,8 +118,8 @@ def _save_crops(text: str, image, output: Path) -> tuple[list[str], list[dict[st
 
 def infer(options: InferenceOptions) -> InferenceResult:
     """在新目录中保存单页推理结果；异常和中断保留已有产物与失败状态。"""
-    if options.device not in {"auto", "cpu", "cuda"}:
-        raise InferenceError("设备必须为 auto、cpu 或 cuda")
+    if options.device not in {"auto", "cpu", "cuda", "mps"}:
+        raise InferenceError("设备必须为 auto、cpu、cuda 或 mps")
     if options.max_new_tokens < 1 or options.min_pixels < 1024 or options.max_pixels < options.min_pixels:
         raise InferenceError("生成预算必须为正数，像素范围须满足 1024 <= min_pixels <= max_pixels")
     image_path = options.image.expanduser().resolve()

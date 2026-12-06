@@ -1,10 +1,15 @@
 """使用 Transformers 离线加载 OvisOCR3 并执行确定性生成。"""
 
+from __future__ import annotations
+
 from pathlib import Path
 from time import perf_counter
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from ocrmd_inference.pipeline import InferenceError
+
+if TYPE_CHECKING:
+    import torch
 
 
 class GenerationSettings(Protocol):
@@ -16,18 +21,38 @@ class GenerationSettings(Protocol):
     max_pixels: int
 
 
+def _resolve_device(requested: str, torch) -> str:
+    """解析 auto 的设备优先级，并拒绝当前环境不可用的显式设备。"""
+    if requested == "auto":
+        if torch.cuda.is_available():
+            return "cuda"
+        if torch.backends.mps.is_available():
+            return "mps"
+        return "cpu"
+    if requested == "cuda" and not torch.cuda.is_available():
+        raise InferenceError("请求了 CUDA，但当前 PyTorch 环境没有可用的 CUDA 设备")
+    if requested == "mps" and not torch.backends.mps.is_available():
+        raise InferenceError("请求了 MPS，但当前 PyTorch 环境没有可用的 MPS 设备")
+    return requested
+
+
+def _select_dtype(device: str, torch) -> torch.dtype:
+    """在支持 bfloat16 的加速设备上使用该精度，其余使用 float32。"""
+    if device == "cuda" and torch.cuda.is_bf16_supported():
+        return torch.bfloat16
+    if device == "mps" and torch.backends.mps.is_macos_or_newer(14, 0):
+        return torch.bfloat16
+    return torch.float32
+
+
 def generate(image, prompt: str, model_path: Path, settings: GenerationSettings) -> tuple[str, dict]:
     """仅解码回答 token，以结束 token 和生成预算区分完成与截断。"""
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor, GenerationConfig
 
     started = perf_counter()
-    device = "cuda" if settings.device == "auto" and torch.cuda.is_available() else settings.device
-    if device == "auto":
-        device = "cpu"
-    if device == "cuda" and not torch.cuda.is_available():
-        raise InferenceError("请求了 CUDA，但当前 PyTorch 环境没有可用的 CUDA 设备")
-    dtype = torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
+    device = _resolve_device(settings.device, torch)
+    dtype = _select_dtype(device, torch)
     processor = AutoProcessor.from_pretrained(str(model_path), local_files_only=True, trust_remote_code=False)
     model = (
         AutoModelForImageTextToText.from_pretrained(
@@ -78,7 +103,7 @@ def generate(image, prompt: str, model_path: Path, settings: GenerationSettings)
     )
     return text, {
         "device": device,
-        "device_name": torch.cuda.get_device_name() if device == "cuda" else "cpu",
+        "device_name": torch.cuda.get_device_name() if device == "cuda" else device,
         "dtype": str(dtype),
         "backend": "transformers",
         "attention_implementation": "sdpa",

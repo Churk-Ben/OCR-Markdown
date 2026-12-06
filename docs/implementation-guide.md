@@ -491,12 +491,12 @@ CPU 安装选择对应的 `+cpu` 分发，未使用锁文件中的 PyPI CUDA 分
 | `image` | 单帧图片路径，支持 Pillow 可读取的常见图片；拒绝多帧文件 |
 | `-o/--output DIR` | 新结果目录；省略时在 `<workspace>/runs/` 下创建带时间及随机标识的目录 |
 | `--workspace DIR` | 资源目录，默认 `.ocrmd`；读取 `init.json` 并检查已就绪模型的文件大小与存在性 |
-| `--device auto/cpu/cuda` | 默认 `auto`，优先 CUDA，否则 CPU；显式请求不可用的 CUDA 时失败 |
+| `--device auto/cpu/cuda/mps` | 默认 `auto`，依次优先 CUDA、MPS，否则 CPU；显式请求不可用的设备时失败 |
 | `--max-new-tokens N` | 新生成 token 的上限，默认 4096 |
 | `--min-pixels N` | 处理器最小像素预算，默认 `448 * 448`，不得小于 1024 |
 | `--max-pixels N` | 处理器最大像素预算，默认 `2880 * 2880`，不得小于最小预算 |
 
-处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。首阶段使用官方 `document_markdown` 提示词、非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径尚未经过本机实测。
+处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。首阶段使用官方 `document_markdown` 提示词、非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径尚未经过本机实测；MPS 路径已在本机实测。
 
 模型和 processor 只从本地加载，禁用远端自定义代码；首次准备资源仍须运行 `init`。本阶段不接入 vLLM、PDF、批量队列或训练。
 
@@ -549,7 +549,7 @@ uv run --no-sync ocrmd baseline page.png --task 公式识别 -o formula.txt
 | `--task NAME` | 七个官方任务之一，默认 `文字识别` |
 | `-o/--output FILE` | 保存为 UTF-8 文本文件；省略时写入标准输出 |
 | `--workspace DIR` | 资源目录，默认 `.ocrmd`；与 `infer` 共用 `init.json` 中的模型快照 |
-| `--device auto/cpu/cuda` | 默认 `auto`，优先 CUDA，否则 CPU |
+| `--device auto/cpu/cuda/mps` | 默认 `auto`，依次优先 CUDA、MPS，否则 CPU |
 | `--max-new-tokens N` | 新生成 token 的上限，默认 4096 |
 
 任务到提示词的映射由 `ocrmd_inference.recognition` 的 `TASKS` 声明，库接口为 `recognize(OcrOptions(...))`。图像校正 EXIF 方向并合成为白底 RGB，等比缩放到最长边不超过 1536 像素，随后由处理器按默认像素预算调整。退出码 0 表示正常结束，3 表示到达长度上限，1 表示失败，130 表示用户中断。

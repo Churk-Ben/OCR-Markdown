@@ -62,7 +62,10 @@ INFER_COMMAND = Command(
         Argument(("image",), {"type": Path, "help": "单张图片路径"}),
         Argument(("-o", "--output"), {"type": Path, "help": "新结果目录；默认在资源目录的 runs 下创建"}),
         Argument(("--workspace",), {"type": Path, "default": Path(".ocrmd"), "help": "初始化资源目录"}),
-        Argument(("--device",), {"choices": ("auto", "cpu", "cuda"), "default": "auto", "help": "优先 CUDA，否则 CPU"}),
+        Argument(
+            ("--device",),
+            {"choices": ("auto", "cpu", "cuda", "mps"), "default": "auto", "help": "auto 依次选择 CUDA、MPS、CPU"},
+        ),
         Argument(
             ("--max-new-tokens",), {"type": positive_int, "default": 4096, "help": "生成 token 上限（默认：4096）"}
         ),

@@ -22,3 +22,16 @@
 - 将 `ocrmd ocr` 改名为 `ocrmd baseline`：工具名与子命令不再重复，并与 `infer` 按产物区分（基座模型文本 / 带溯源的结果目录）。
 - 同步命令模块文件名、注册表常量、实施指导 15.4 小节及本日先前条目中的命令名；参数、行为与退出码不变。
 - 验收：`ocrmd baseline --help` 列出新命令，缺少初始化记录时仍返回 1；16 项既有测试、Ruff 与格式检查通过，纯改名未重复运行模型。
+
+### 设备选择支持 MPS
+
+- `--device` 增加 `mps`，`auto` 改为依次选择 CUDA、MPS、CPU；`infer` 与 `baseline` 同步。
+- 生成后端抽出设备解析与精度选择：显式请求不可用设备时报错；CUDA 支持 bfloat16 时使用该精度，macOS 14 及以上的 MPS 同样使用 bfloat16，其余使用 float32。
+- 元数据中的 `device_name` 对 MPS 记录设备名而非固定 `cpu`。
+- 修正 `pipeline.py` 与 `recognition.py` 两处设备校验，避免命令行选项与实际校验不一致。
+
+### 设备选择验收
+
+- 本机 macOS、PyTorch 2.11.0、Transformers 5.10.1 实测：`baseline --device auto` 解析为 MPS，同一冒烟图 20 个 token 耗时 20.0 秒（此前 CPU 47.7 秒），输出与 CPU 一致，退出码 0。
+- `infer --device mps --max-new-tokens 16` 实测成功，`metadata.json` 记录 `device: mps`、`device_name: mps`、`dtype: torch.bfloat16`，按上限结束返回 3。
+- 22 项行为测试、Ruff 与格式检查通过；未验证 CUDA，未验证长输出下 bfloat16 与 float32 的差异。
