@@ -5,7 +5,14 @@ import os
 import sys
 from pathlib import Path
 
-from ocrmd.bootstrap import DEFAULT_MODEL, DEFAULT_OLMOCR_COMMIT, InitError, InitOptions, initialize
+from ocrmd.bootstrap import (
+    DEFAULT_DATASET_REVISION,
+    DEFAULT_MODEL,
+    DEFAULT_OLMOCR_COMMIT,
+    InitError,
+    InitOptions,
+    initialize,
+)
 from ocrmd.command import Argument, Command, positive_int
 
 
@@ -20,6 +27,7 @@ def run(args: argparse.Namespace) -> int:
         endpoint=args.endpoint,
         max_workers=args.max_workers,
         dry_run=args.dry_run,
+        dataset_revision=args.dataset_revision,
     )
     try:
         initialize(options)
@@ -34,7 +42,7 @@ def run(args: argparse.Namespace) -> int:
 
 INIT_COMMAND = Command(
     name="init",
-    help="下载基座模型并准备 olmOCR 源码",
+    help="下载基座模型、OmniDocBench 数据集并准备 olmOCR 源码",
     handler=run,
     arguments=(
         Argument(
@@ -43,7 +51,7 @@ INIT_COMMAND = Command(
         ),
         Argument(
             ("--only",),
-            {"choices": ("all", "model", "source"), "default": "all", "help": "选择资源（默认：all）"},
+            {"choices": ("all", "model", "source", "dataset"), "default": "all", "help": "选择资源（默认：all）"},
         ),
         Argument(("--model-id",), {"default": DEFAULT_MODEL, "help": "Hugging Face 模型仓库"}),
         Argument(
@@ -55,13 +63,17 @@ INIT_COMMAND = Command(
             {"default": DEFAULT_OLMOCR_COMMIT, "help": "olmOCR 完整的 40 位提交 SHA"},
         ),
         Argument(
+            ("--dataset-revision",),
+            {"default": DEFAULT_DATASET_REVISION, "help": "OmniDocBench 分支、标签或提交；默认使用固定版本"},
+        ),
+        Argument(
             ("--endpoint",),
-            {"help": "模型下载端点；默认读取 HF_ENDPOINT 或使用 Hugging Face 官方站点"},
+            {"help": "模型与数据集下载端点；默认读取 HF_ENDPOINT 或使用 Hugging Face 官方站点"},
             default_factory=lambda: os.environ.get("HF_ENDPOINT", "https://huggingface.co"),
         ),
         Argument(
             ("--max-workers",),
-            {"type": positive_int, "default": 4, "help": "模型并发下载文件数（默认：4）"},
+            {"type": positive_int, "default": 4, "help": "模型与数据集并发下载文件数（默认：4）"},
         ),
         Argument(("--dry-run",), {"action": "store_true", "help": "仅显示计划，不联网、不创建目录"}),
     ),

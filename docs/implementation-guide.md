@@ -347,7 +347,7 @@ P2 的小样本过拟合检查仅用于发现训练接线问题，不用于证�
 
 ### 13.1 使用方式
 
-在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。
+在仓库根目录执行以下命令。源码准备需要本机已安装 `git` 和 GitHub CLI `gh`；模型与数据集下载使用 Hugging Face Hub，不安装 PyTorch 或 vLLM，也不执行下载仓库中的代码。
 
 ```bash
 # 安装锁定的项目与开发依赖
@@ -356,15 +356,16 @@ uv sync --locked
 # 查看计划，不联网也不写入目录
 uv run ocrmd init --dry-run
 
-# 准备 OvisOCR3 和锁定提交的 olmOCR 源码
+# 准备 OvisOCR3、锁定提交的 olmOCR 源码和完整 OmniDocBench 数据集
 uv run ocrmd init
 
-# 使用镜像准备模型，源码仍从 GitHub 获取
+# 使用镜像准备模型与数据集，源码仍从 GitHub 获取
 uv run ocrmd init --endpoint https://hf-mirror.com
 
 # 分别准备资源
 uv run ocrmd init --only source
 uv run ocrmd init --only model --endpoint https://hf-mirror.com
+uv run ocrmd init --only dataset --endpoint https://hf-mirror.com
 ```
 
 `uv run` 会使用项目环境；激活该环境后也可直接使用 `ocrmd init`。`python -m ocrmd` 提供相同命令入口。
@@ -372,15 +373,16 @@ uv run ocrmd init --only model --endpoint https://hf-mirror.com
 | 参数 | 用途 |
 | --- | --- |
 | `--workspace PATH` | 资源目录，默认为当前目录下 `.ocrmd`；相对路径按执行目录解析 |
-| `--only all/model/source` | 选择资源，默认全部准备，先源码后模型 |
+| `--only all/model/source/dataset` | 选择资源，默认按源码、模型、数据集的顺序全部准备 |
 | `--model-id namespace/name` | 模型仓库，默认 `ATH-MaaS/OvisOCR3` |
 | `--model-revision REV` | 模型分支、标签或完整提交，默认 `main`；首次解析后锁定实际提交 |
 | `--olmocr-revision SHA` | 上游完整 40 位小写提交，默认本指导文档调研提交 |
-| `--endpoint URL` | 模型下载端点；未传入时使用 `HF_ENDPOINT` 或官方站点 |
-| `--max-workers N` | 模型文件下载并发数，默认 4，须大于零 |
+| `--dataset-revision REV` | OmniDocBench 分支、标签或提交，默认 `aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec`；首次解析后锁定实际提交 |
+| `--endpoint URL` | 模型与数据集下载端点；未传入时使用 `HF_ENDPOINT` 或官方站点 |
+| `--max-workers N` | 模型与数据集文件下载并发数，默认 4，须大于零 |
 | `--dry-run` | 只显示传入参数构成的计划，不解析远端版本、不检查已有资源 |
 
-模型认证沿用 Hub 的环境变量或本地登录状态，可使用 `HF_TOKEN`。端点参数不接受嵌入凭据；资源记录不保存认证 token。
+模型与数据集认证沿用 Hub 的环境变量或本地登录状态，可使用 `HF_TOKEN`。端点参数不接受嵌入凭据；资源记录不保存认证 token。
 
 ### 13.2 目录与版本记录
 
@@ -390,26 +392,30 @@ uv run ocrmd init --only model --endpoint https://hf-mirror.com
 ├── .init.lock
 ├── models/
 │   └── ATH-MaaS/OvisOCR3/<模型提交>/
+├── datasets/
+│   └── opendatalab/OmniDocBench/<数据集提交>/
 └── sources/
     └── olmocr/<上游提交>/
 ```
 
-`init.json` 分别记录模型与源码的来源、实际提交、相对路径和状态。模型记录还保存请求 revision、下载端点及文件清单。下载完整模型快照，包括权重、配置、tokenizer、processor 和提示词；实际文件以模型仓库清单为准。
+`init.json` 分别在 `model`、`source`、`dataset` 中记录来源、实际提交、相对路径和状态。模型与数据集记录还保存请求 revision、下载端点及文件清单。下载完整模型快照，包括权重、配置、tokenizer、processor 和提示词；实际文件以模型仓库清单为准。
 
-默认资源目录已被 Git 忽略。模型、上游仓库和下载缓存均不会进入本项目提交。使用自定义工作目录时，建议放在仓库外；若放在仓库内，应自行配置对应忽略规则。
+OmniDocBench 下载完整官方快照，保留 `images/`、`OmniDocBench.json`、`with_mask.json` 和官方说明，不筛选中文手写子集或转换标注。默认版本与 `tmp` 中样本来源一致，共 1,662 个文件、1,550,688,430 字节（约 1.55 GB / 1.44 GiB）；不依赖或改动 `tmp` 中已有数据。来源：[官方数据集](https://huggingface.co/datasets/opendatalab/OmniDocBench/tree/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec)。
 
-模型的 `main` 首次解析后，会通过当前资源记录复用同一实际提交。需要新模型版本时显式传入提交 SHA，或使用新的工作目录；不会在每次运行时静默跟随远端分支。不同提交保存在独立目录，`init.json` 记录当前选用的资源。
+默认资源目录已被 Git 忽略。模型、数据集、上游仓库和下载缓存均不会进入本项目提交。使用自定义工作目录时，建议放在仓库外；若放在仓库内，应自行配置对应忽略规则。
+
+模型或数据集使用分支、标签时，首次解析后会通过当前资源记录复用同一实际提交。需要新版本时显式传入提交 SHA，或使用新的工作目录；不会在每次运行时静默跟随远端分支。不同提交保存在独立目录，`init.json` 记录当前选用的资源。
 
 源码通过 `gh repo clone` 获取并以 detached HEAD 检出固定提交。已有目录必须具备正确 origin、提交及干净工作区；存在修改或未跟踪文件时命令停止，不自动 reset、pull 或覆盖。建议将该目录作为上游参考，需要开发修改时另建工作副本。
 
 ### 13.3 重复执行与失败恢复
 
 - 同一工作目录使用文件锁，避免两个初始化进程同时写入状态。
-- 就绪模型通过文件存在性和大小检查后直接复用，不重新访问远端；这不是内容哈希校验。
-- 未完成模型下载保持 `downloading` 状态，重跑时使用已解析提交和 Hub 的下载缓存继续。
+- 就绪模型与数据集通过文件存在性和大小检查后直接复用，不重新访问远端；这不是内容哈希校验。
+- 未完成模型或数据集下载保持 `downloading` 状态，重跑时使用已解析提交和 Hub 的下载缓存继续。
 - 检测到缺失或大小不符的文件时重新获取；全部文件通过检查后才标记 `ready`。
 - 源码在临时目录完成检出与验证后再放入正式目录，失败不会留下半成品正式目录。
-- 两项资源分别保存状态。模型失败不撤销已完成的源码准备，修复网络后重跑即可。
+- 三项资源分别保存状态。后续资源下载失败不撤销已完成的资源准备，修复网络后重跑即可。
 - `init` 只保证资源准备，不验证模型架构能否被训练或推理后端加载。
 
 正常完成返回 0，初始化错误返回 1，命令行参数解析错误返回 2，用户中断返回 130。具体错误会写入标准错误输出，资源路径和执行进度写入标准输出。

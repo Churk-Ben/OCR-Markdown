@@ -1,4 +1,4 @@
-"""下载并记录固定版本的模型和上游源码。"""
+"""下载并记录固定版本的模型、数据集和上游源码。"""
 
 import json
 import re
@@ -14,6 +14,8 @@ from filelock import FileLock, Timeout
 from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
 DEFAULT_MODEL = "ATH-MaaS/OvisOCR3"
+DEFAULT_DATASET = "opendatalab/OmniDocBench"
+DEFAULT_DATASET_REVISION = "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec"
 DEFAULT_OLMOCR_COMMIT = "f7cfe4c22098b154c76b6ec950d1c0a464eecf8d"
 OLMOCR_REPOSITORY = "https://github.com/allenai/olmocr.git"
 MANIFEST_NAME = "init.json"
@@ -35,12 +37,13 @@ class InitOptions:
     endpoint: str = "https://huggingface.co"
     max_workers: int = 4
     dry_run: bool = False
+    dataset_revision: str = DEFAULT_DATASET_REVISION
 
 
 def validate_options(options: InitOptions) -> None:
     """在创建目录前校验参数。"""
-    if options.only not in {"all", "model", "source"}:
-        raise InitError("资源类型必须是 all、model 或 source")
+    if options.only not in {"all", "model", "source", "dataset"}:
+        raise InitError("资源类型必须是 all、model、source 或 dataset")
     if options.only in {"all", "source"} and not re.fullmatch(r"[0-9a-f]{40}", options.olmocr_revision):
         raise InitError("--olmocr-revision 必须是完整的 40 位小写提交 SHA")
     if options.only in {"all", "model"}:
@@ -49,6 +52,9 @@ def validate_options(options: InitOptions) -> None:
             raise InitError("--model-id 必须是 namespace/name 格式")
         if not options.model_revision.strip():
             raise InitError("模型 revision 不能为空")
+    if options.only in {"all", "dataset"} and not options.dataset_revision.strip():
+        raise InitError("数据集 revision 不能为空")
+    if options.only in {"all", "model", "dataset"}:
         try:
             endpoint = urlsplit(options.endpoint)
             valid_endpoint = endpoint.scheme in {"http", "https"} and endpoint.hostname and endpoint.port != 0
@@ -73,7 +79,7 @@ def load_manifest(workspace: Path) -> dict[str, Any]:
         raise InitError(f"无法读取 {path}，请检查文件内容") from exc
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise InitError(f"{path} 的格式版本不受支持")
-    for name in ("model", "source"):
+    for name in ("model", "source", "dataset"):
         if name in manifest and not isinstance(manifest[name], dict):
             raise InitError(f"{path} 中的 {name} 记录格式错误")
     return manifest
@@ -147,10 +153,10 @@ def prepare_source(options: InitOptions, workspace: Path, manifest: dict[str, An
 
 
 def safe_file_path(directory: Path, name: str) -> Path:
-    """限定模型清单中的文件位于快照目录内。"""
+    """限定资源清单中的文件位于快照目录内。"""
     relative = PurePosixPath(name)
     if not name or relative.is_absolute() or ".." in relative.parts or "\\" in name or name == ".":
-        raise InitError("模型文件清单包含无效的相对路径")
+        raise InitError("资源文件清单包含无效的相对路径")
     return directory.joinpath(*relative.parts)
 
 
@@ -167,25 +173,39 @@ def check_model_files(directory: Path, files: list[dict[str, Any]]) -> bool:
 
 def prepare_model(options: InitOptions, workspace: Path, manifest: dict[str, Any]) -> None:
     """解析并锁定模型版本，利用 Hub 缓存恢复未完成下载。"""
-    old = manifest.get("model", {})
-    reuse = old.get("repo_id") == options.model_id and old.get("requested_revision") == options.model_revision
+    prepare_hub_snapshot(options, workspace, manifest, resource="model")
+
+
+def prepare_dataset(options: InitOptions, workspace: Path, manifest: dict[str, Any]) -> None:
+    """下载 OmniDocBench 完整快照，保留官方图片、标注和说明。"""
+    prepare_hub_snapshot(options, workspace, manifest, resource="dataset")
+
+
+def prepare_hub_snapshot(options: InitOptions, workspace: Path, manifest: dict[str, Any], *, resource: str) -> None:
+    """锁定 Hub 资源版本，共用下载恢复、文件校验和就绪状态管理。"""
+    is_model = resource == "model"
+    label = "模型" if is_model else "数据集"
+    repo_id = options.model_id if is_model else DEFAULT_DATASET
+    requested_revision = options.model_revision if is_model else options.dataset_revision
+    old = manifest.get(resource, {})
+    reuse = old.get("repo_id") == repo_id and old.get("requested_revision") == requested_revision
     if reuse:
         revision = old.get("resolved_revision", "")
         files = old.get("files")
     else:
-        print(f"解析模型版本：{options.model_id}@{options.model_revision}", flush=True)
+        print(f"解析{label}版本：{repo_id}@{requested_revision}", flush=True)
         try:
-            info = HfApi(endpoint=options.endpoint).model_info(
-                options.model_id, revision=options.model_revision, files_metadata=True
-            )
+            api = HfApi(endpoint=options.endpoint)
+            get_info = api.model_info if is_model else api.dataset_info
+            info = get_info(repo_id, revision=requested_revision, files_metadata=True)
         except Exception as exc:
-            raise InitError(f"无法获取模型信息：{exc}") from exc
+            raise InitError(f"无法获取{label}信息：{exc}") from exc
         revision = info.sha
         files = [{"path": item.rfilename, "size": item.size} for item in info.siblings or []]
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise InitError("模型记录缺少有效的提交 SHA")
+        raise InitError(f"{label}记录缺少有效的提交 SHA")
     if not isinstance(files, list) or not files:
-        raise InitError("模型记录缺少文件清单")
+        raise InitError(f"{label}记录缺少文件清单")
     for item in files:
         if (
             not isinstance(item, dict)
@@ -193,30 +213,31 @@ def prepare_model(options: InitOptions, workspace: Path, manifest: dict[str, Any
             or "size" not in item
             or (item["size"] is not None and (not isinstance(item["size"], int) or item["size"] < 0))
         ):
-            raise InitError("模型文件清单格式错误")
+            raise InitError(f"{label}文件清单格式错误")
 
-    directory = workspace / "models" / options.model_id / revision
+    directory = workspace / ("models" if is_model else "datasets") / repo_id / revision
     for item in files:
         safe_file_path(directory, item["path"])
     if reuse and old.get("status") == "ready" and check_model_files(directory, files):
-        print(f"复用模型：{directory}", flush=True)
+        print(f"复用{label}：{directory}", flush=True)
         return
 
     record = {
-        "repo_id": options.model_id,
-        "requested_revision": options.model_revision,
+        "repo_id": repo_id,
+        "requested_revision": requested_revision,
         "resolved_revision": revision,
         "endpoint": options.endpoint,
         "local_path": directory.relative_to(workspace).as_posix(),
         "status": "downloading",
         "files": files,
     }
-    manifest["model"] = record
+    manifest[resource] = record
     save_manifest(workspace, manifest)
-    print(f"下载模型完整快照：{options.model_id}@{revision}\n目标：{directory}", flush=True)
+    print(f"下载{label}完整快照：{repo_id}@{revision}\n目标：{directory}", flush=True)
     try:
         snapshot_download(
-            repo_id=options.model_id,
+            repo_id=repo_id,
+            repo_type=resource,
             revision=revision,
             local_dir=directory,
             endpoint=options.endpoint,
@@ -225,7 +246,8 @@ def prepare_model(options: InitOptions, workspace: Path, manifest: dict[str, Any
         for item in files:
             if not check_model_files(directory, [item]):
                 hf_hub_download(
-                    repo_id=options.model_id,
+                    repo_id=repo_id,
+                    repo_type=resource,
                     filename=item["path"],
                     revision=revision,
                     local_dir=directory,
@@ -233,15 +255,15 @@ def prepare_model(options: InitOptions, workspace: Path, manifest: dict[str, Any
                     force_download=True,
                 )
     except Exception as exc:
-        raise InitError(f"模型下载未完成，再次执行相同命令可继续：{exc}") from exc
+        raise InitError(f"{label}下载未完成，再次执行相同命令可继续：{exc}") from exc
     if not check_model_files(directory, files):
-        raise InitError("模型下载后的文件清单检查失败，请重试；未标记为就绪")
+        raise InitError(f"{label}下载后的文件清单检查失败，请重试；未标记为就绪")
     for item in files:
         if item["size"] is None:
             item["size"] = safe_file_path(directory, item["path"]).stat().st_size
     record["status"] = "ready"
     save_manifest(workspace, manifest)
-    print(f"模型已就绪：{directory}", flush=True)
+    print(f"{label}已就绪：{directory}", flush=True)
 
 
 def initialize(options: InitOptions) -> None:
@@ -254,6 +276,8 @@ def initialize(options: InitOptions) -> None:
             print(f"olmOCR：{OLMOCR_REPOSITORY}@{options.olmocr_revision}")
         if options.only in {"all", "model"}:
             print(f"模型：{options.model_id}@{options.model_revision}\n下载端点：{options.endpoint}")
+        if options.only in {"all", "dataset"}:
+            print(f"数据集完整快照：{DEFAULT_DATASET}@{options.dataset_revision}\n下载端点：{options.endpoint}")
         print("仅预览参数；未联网、未检查已有资源，也未创建目录。")
         return
     workspace.mkdir(parents=True, exist_ok=True)
@@ -264,6 +288,8 @@ def initialize(options: InitOptions) -> None:
                 prepare_source(options, workspace, manifest)
             if options.only in {"all", "model"}:
                 prepare_model(options, workspace, manifest)
+            if options.only in {"all", "dataset"}:
+                prepare_dataset(options, workspace, manifest)
     except Timeout as exc:
         raise InitError(f"另一个初始化进程正在使用 {workspace}") from exc
     print(f"初始化完成。资源记录：{workspace / MANIFEST_NAME}", flush=True)

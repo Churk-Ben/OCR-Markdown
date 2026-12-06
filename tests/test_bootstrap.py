@@ -25,6 +25,7 @@ def model_service(monkeypatch):
     )
     api = Mock()
     api.model_info.return_value = info
+    api.dataset_info.return_value = info
     monkeypatch.setattr(bootstrap, "HfApi", Mock(return_value=api))
 
     def download(**kwargs):
@@ -57,41 +58,53 @@ def test_dry_run_creates_nothing(tmp_path, monkeypatch):
     assert not workspace.exists()
 
 
-def test_model_is_pinned_and_second_run_is_offline(tmp_path, model_service):
+@pytest.mark.parametrize("resource", ["model", "dataset"])
+def test_snapshot_is_pinned_and_second_run_is_offline(tmp_path, model_service, resource):
     api, download, _ = model_service
-    options = InitOptions(workspace=tmp_path, only="model", endpoint="https://hf-mirror.com")
+    options = InitOptions(workspace=tmp_path, only=resource, endpoint="https://hf-mirror.com")
     initialize(options)
-    record = json.loads((tmp_path / "init.json").read_text())["model"]
+    record = json.loads((tmp_path / "init.json").read_text())[resource]
     assert record["status"] == "ready"
     assert record["resolved_revision"] == MODEL_SHA
     assert download.call_args.kwargs["revision"] == MODEL_SHA
     assert download.call_args.kwargs["endpoint"] == "https://hf-mirror.com"
+    assert download.call_args.kwargs["repo_type"] == resource
+    assert download.call_args.kwargs["repo_id"] == (
+        bootstrap.DEFAULT_MODEL if resource == "model" else bootstrap.DEFAULT_DATASET
+    )
     initialize(options)
-    assert api.model_info.call_count == 1
+    get_info = api.model_info if resource == "model" else api.dataset_info
+    assert get_info.call_count == 1
+    assert get_info.call_args.kwargs["revision"] == (
+        "main" if resource == "model" else bootstrap.DEFAULT_DATASET_REVISION
+    )
     assert download.call_count == 1
 
 
-def test_failed_download_retries_same_commit(tmp_path, model_service):
+@pytest.mark.parametrize("resource", ["model", "dataset"])
+def test_failed_download_retries_same_commit(tmp_path, model_service, resource):
     api, download, _ = model_service
     successful_download = download.side_effect
     download.side_effect = RuntimeError("网络中断")
-    options = InitOptions(workspace=tmp_path, only="model")
+    options = InitOptions(workspace=tmp_path, only=resource, dataset_revision="main")
     with pytest.raises(InitError):
         initialize(options)
-    record = json.loads((tmp_path / "init.json").read_text())["model"]
+    record = json.loads((tmp_path / "init.json").read_text())[resource]
     assert record["status"] == "downloading"
     download.side_effect = successful_download
     api.model_info.side_effect = AssertionError("不应重新解析 main")
+    api.dataset_info.side_effect = AssertionError("不应重新解析 main")
     initialize(options)
     assert download.call_args.kwargs["revision"] == MODEL_SHA
-    assert json.loads((tmp_path / "init.json").read_text())["model"]["status"] == "ready"
+    assert json.loads((tmp_path / "init.json").read_text())[resource]["status"] == "ready"
 
 
-def test_corrupt_file_is_force_downloaded(tmp_path, model_service):
+@pytest.mark.parametrize("resource", ["model", "dataset"])
+def test_corrupt_file_is_force_downloaded(tmp_path, model_service, resource):
     _, download, single = model_service
-    options = InitOptions(workspace=tmp_path, only="model")
+    options = InitOptions(workspace=tmp_path, only=resource)
     initialize(options)
-    record = json.loads((tmp_path / "init.json").read_text())["model"]
+    record = json.loads((tmp_path / "init.json").read_text())[resource]
     directory = tmp_path / record["local_path"]
     (directory / "model.safetensors").write_bytes(b"truncated")
     download.side_effect = lambda **kwargs: str(kwargs["local_dir"])
@@ -99,23 +112,26 @@ def test_corrupt_file_is_force_downloaded(tmp_path, model_service):
     single.assert_called_once()
     assert single.call_args.kwargs["filename"] == "model.safetensors"
     assert single.call_args.kwargs["force_download"] is True
+    assert single.call_args.kwargs["repo_type"] == resource
     assert (directory / "model.safetensors").read_bytes() == b"weights"
 
 
-def test_failed_repair_never_marks_ready(tmp_path, model_service):
+@pytest.mark.parametrize("resource", ["model", "dataset"])
+def test_failed_repair_never_marks_ready(tmp_path, model_service, resource):
     _, download, single = model_service
     download.side_effect = lambda **kwargs: str(kwargs["local_dir"])
     single.side_effect = lambda **kwargs: None
     with pytest.raises(InitError):
-        initialize(InitOptions(workspace=tmp_path, only="model"))
-    assert json.loads((tmp_path / "init.json").read_text())["model"]["status"] == "downloading"
+        initialize(InitOptions(workspace=tmp_path, only=resource))
+    assert json.loads((tmp_path / "init.json").read_text())[resource]["status"] == "downloading"
 
 
-def test_model_inventory_rejects_parent_traversal(tmp_path, model_service):
+@pytest.mark.parametrize("resource", ["model", "dataset"])
+def test_snapshot_inventory_rejects_parent_traversal(tmp_path, model_service, resource):
     api, download, _ = model_service
     api.model_info.return_value.siblings = [SimpleNamespace(rfilename="../escape", size=3)]
     with pytest.raises(InitError):
-        initialize(InitOptions(workspace=tmp_path, only="model"))
+        initialize(InitOptions(workspace=tmp_path, only=resource))
     download.assert_not_called()
 
 
@@ -176,3 +192,26 @@ def test_source_success_survives_model_failure(source_repo, model_service):
     manifest = json.loads((options.workspace / "init.json").read_text())
     assert manifest["source"]["status"] == "ready"
     assert manifest["model"]["status"] == "downloading"
+
+
+def test_all_resources_resume_after_dataset_failure(source_repo, model_service):
+    options, clones = source_repo
+    _, download, _ = model_service
+    successful_download = download.side_effect
+
+    def fail_dataset(**kwargs):
+        if kwargs["repo_type"] == "dataset":
+            raise RuntimeError("下载中断")
+        return successful_download(**kwargs)
+
+    download.side_effect = fail_dataset
+    arguments = ["init", "--workspace", str(options.workspace), "--olmocr-revision", options.olmocr_revision]
+    assert main(arguments) == 1
+    manifest = bootstrap.load_manifest(options.workspace)
+    assert manifest["source"]["status"] == manifest["model"]["status"] == "ready"
+    assert manifest["dataset"]["status"] == "downloading"
+    download.side_effect = successful_download
+    assert main(arguments) == 0
+    assert len(clones) == 1
+    assert [call.kwargs["repo_type"] for call in download.call_args_list] == ["model", "dataset", "dataset"]
+    assert bootstrap.load_manifest(options.workspace)["dataset"]["status"] == "ready"
