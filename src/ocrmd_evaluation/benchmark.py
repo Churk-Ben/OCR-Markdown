@@ -8,7 +8,8 @@ from pathlib import Path
 
 from ocrmd_evaluation.dataset import EvaluationError, load_samples
 from ocrmd_evaluation.metrics import normalize, score
-from ocrmd_inference import InferenceError, InferenceOptions, ModelSpec, infer
+from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, ModelSpec, infer
+from ocrmd_inference.tasks import MARKDOWN_TASKS, project_prompt_path
 from ocrmd_inference.transformers_backend import TransformersGenerator
 from ocrmd_utils import get_logger, write_json_atomic
 
@@ -22,7 +23,7 @@ class BenchmarkOptions:
     model: ModelSpec
     dataset: Path
     output: Path
-    prompt_path: Path
+    prompt_path: Path | None = None
     baseline: bool = False
     device: str = "auto"
     max_new_tokens: int = 4096
@@ -30,6 +31,7 @@ class BenchmarkOptions:
     max_pixels: int = 2880 * 2880
     limit: int | None = None
     compare_to: Path | None = None
+    task: str = DEFAULT_TASK
 
 
 def _save(output: Path, report: dict) -> None:
@@ -42,8 +44,15 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         raise EvaluationError("生成预算无效")
     if options.device not in {"auto", "cpu", "cuda", "mps"}:
         raise EvaluationError("设备无效")
+    if options.task not in MARKDOWN_TASKS:
+        raise EvaluationError("评测仅支持 Markdown 任务")
     samples, dataset = load_samples(options.dataset, options.limit)
-    prompt = options.prompt_path.read_text(encoding="utf-8")
+    prompt_path = (
+        options.prompt_path
+        or project_prompt_path(options.task)
+        or ((options.model.prompt_directory or options.model.directory) / "prompts" / f"{TASKS[options.task]}.txt")
+    )
+    prompt = prompt_path.read_text(encoding="utf-8")
     if not prompt.strip():
         raise EvaluationError("评测提示词为空")
     sample_records = []
@@ -64,7 +73,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "dataset_format": dataset["format"],
         "samples": sample_records,
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-        "task": "document_markdown",
+        "task": TASKS[options.task],
         "normalization": "remove-unicode-whitespace-only",
         "max_new_tokens": options.max_new_tokens,
         "min_pixels": options.min_pixels,
@@ -121,6 +130,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
                         min_pixels=options.min_pixels,
                         max_pixels=options.max_pixels,
                         prompt_path=output / "prompt.txt",
+                        task=options.task,
                     ),
                     generator=generator,
                 )

@@ -68,7 +68,7 @@ OvisOCR3 的官方 Markdown 提示词采用 Markdown、LaTeX、HTML 表格与图
 
 ### 2.3 当前笔记任务约定
 
-中文 [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt) 是当前完整任务指令，作为人工标注、后续训练和推理共同遵循的目标。它规定期望输出，不保证基座模型已经具备相应能力；通过 `--prompt` 显式使用，不替换官方默认任务。训练开始时保存提示词正文、版本及实际使用的 SHA-256；同一实验的训练、验证和推理使用相同文本，规则变化需另建版本和对应基线。
+中文 [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt) 是当前完整任务指令，作为人工标注、后续训练和推理共同遵循的目标。它规定期望输出，不保证基座模型已经具备相应能力；已注册为默认的 `笔记转 Markdown` 任务，单页推理与批量评测共用；官方提示词可通过 `--task "文档转 Markdown"` 显式选择。训练开始时保存提示词正文、版本及实际使用的 SHA-256；同一实验的训练、验证和推理使用相同文本，规则变化需另建版本和对应基线。
 
 在第 2.1 节正文保真要求上，采用以下具体表达：
 
@@ -313,7 +313,7 @@ olmOCR-bench 提供文本存在/缺失、阅读顺序、表格、公式、格式
 | 各实验规范化前后对照 | 分离后处理收益与模型收益 |
 | 可选：原始 olmOCR | 提供额外参照，不代替 OvisOCR3 自身对照 |
 
-笔记任务使用中文 [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt)，通过 `infer --prompt` 或 `benchmark --prompt` 显式使用；`notes-markdown-*` 保留为提示词实验对照，实际结果见[作者变更记录](CHANGELOG/)。任务约定完整不等于模型遵循能力提高。先在开发集核验规则、固定提示词，再建立同提示词的基座与微调对照，不覆盖既有快照或报告。
+笔记任务使用中文 [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt)，由 `infer` 和 `benchmark` 默认使用，也可通过 `--prompt` 覆盖；旧 `notes-markdown-*` 实验提示词可从 Git 历史查阅，实际结果见[作者变更记录](CHANGELOG/)。任务约定完整不等于模型遵循能力提高。先在开发集核验规则、固定提示词，再建立同提示词的基座与微调对照，不覆盖既有快照或报告。
 
 使用同一测试集和可比的输入、生成配置；若改变分辨率或 token 预算，应作为独立变量报告。调参使用验证集，测试集用于最终比较。按书写者或文档汇总错误类型，并报告样本量，避免只展示最好看的页面。
 
@@ -450,9 +450,9 @@ uv build
 
 安装与 CPU 环境配置见[安装与入口](cli.md#1-安装与入口)，推理参数和调用示例见[单张图片推理手册](cli.md#3-infer单张图片推理)。
 
-处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。默认使用官方 `document_markdown` 提示词，也可选择其他任务；使用非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径已有 RTX 5070 本机推理记录；MPS 路径已有本机实测记录，具体环境和范围见作者变更记录。
+处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。默认使用项目 `notes-to-markdown-v1` 提示词，也可显式选择官方 `文档转 Markdown` 等任务；使用非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径已有 RTX 5070 本机推理记录；MPS 路径已有本机实测记录，具体环境和范围见作者变更记录。
 
-模型和 processor 只从本地加载，禁用远端自定义代码。默认资源须先运行 `sync`；指定自包含的完整模型目录时不要求初始化清单。checkpoint 须包含 config、权重及 Transformers 所需的 tokenizer/processor；缺少 prompts 目录时复用初始化原始 OvisOCR3 的任务提示词。尚不直接支持 LoRA adapter，请先合并并导出完整模型；不接入 vLLM、PDF、并发队列或训练。
+模型和 processor 只从本地加载，禁用远端自定义代码。默认资源须先运行 `sync`；指定自包含的完整模型目录时不要求初始化清单。checkpoint 须包含 config、权重及 Transformers 所需的 tokenizer/processor；默认笔记任务不依赖模型 prompts；选择官方任务且未指定自定义提示词、缺少 prompts 目录时复用初始化原始 OvisOCR3 的任务提示词。尚不直接支持 LoRA adapter，请先合并并导出完整模型；不接入 vLLM、PDF、并发队列或训练。
 
 显式本地模型按权重、根目录 JSON 配置和 Jinja 模板计算 SHA-256 指纹，用于区分同一路径下不同 checkpoint；大模型首次选择需读取权重计算哈希。初始化模型沿用已解析的仓库 revision。
 

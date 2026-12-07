@@ -1,6 +1,9 @@
-"""官方任务提示词映射；单页与批量推理使用相同任务定义。"""
+"""项目与官方任务提示词映射；单页与批量推理共用任务定义。"""
+
+from pathlib import Path
 
 TASKS = {
+    "笔记转 Markdown": "notes-to-markdown-v1",
     "文字识别": "plain_ocr",
     "文档转 Markdown": "document_markdown",
     "结构化文档 JSON": "document_structured",
@@ -9,4 +12,16 @@ TASKS = {
     "图表解析": "chart_parsing",
     "信息提取": "kie_open",
 }
-DEFAULT_TASK = "文档转 Markdown"
+DEFAULT_TASK = "笔记转 Markdown"
+MARKDOWN_TASKS = ("笔记转 Markdown", "文档转 Markdown")
+
+
+def project_prompt_path(task: str) -> Path | None:
+    """项目任务读取仓库原文，安装后使用随包分发的同版本快照。"""
+    if TASKS[task] != "notes-to-markdown-v1":
+        return None
+    package = Path(__file__).resolve().parent
+    source = package.parent.parent / "prompts" / "notes-to-markdown-v1.txt"
+    if package.parent.name == "src" and source.is_file():
+        return source
+    return package / "prompts" / "notes-to-markdown-v1.txt"

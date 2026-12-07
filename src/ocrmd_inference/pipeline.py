@@ -13,7 +13,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from ocrmd_inference.tasks import DEFAULT_TASK, TASKS
+from ocrmd_inference.tasks import DEFAULT_TASK, MARKDOWN_TASKS, TASKS, project_prompt_path
 from ocrmd_utils import write_json_atomic
 
 
@@ -170,8 +170,10 @@ def infer(options: InferenceOptions, *, generator=None) -> InferenceResult:
         config = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
         if config.get("model_type") != "qwen3_5":
             raise InferenceError("当前推理适配仅支持 OvisOCR3 的 qwen3_5 架构")
-        prompt_path = options.prompt_path or (
-            (options.model.prompt_directory or model_path) / "prompts" / f"{TASKS[options.task]}.txt"
+        prompt_path = (
+            options.prompt_path
+            or project_prompt_path(options.task)
+            or ((options.model.prompt_directory or model_path) / "prompts" / f"{TASKS[options.task]}.txt")
         )
         prompt = prompt_path.read_text(encoding="utf-8")
         if not prompt.strip():
@@ -194,7 +196,7 @@ def infer(options: InferenceOptions, *, generator=None) -> InferenceResult:
         text, generation = (generator or generate)(image, prompt, model_path, options)
         metadata["timings_seconds"].update(generation.pop("timings_seconds"))
         metadata["generation"].update(generation)
-        markdown = options.task == DEFAULT_TASK
+        markdown = options.task in MARKDOWN_TASKS
         extension = "md" if markdown else "txt"
         (output / f"raw.{extension}").write_text(text, encoding="utf-8")
         (output / f"output.{extension}").write_text(text, encoding="utf-8")

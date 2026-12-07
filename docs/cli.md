@@ -149,16 +149,15 @@ uv run --no-sync ocrmd infer notes.jpg --model experiments/checkpoint-1000
 uv run --no-sync ocrmd infer formula.png --task "公式识别" -o .ocrmd/runs/formula-01
 uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
 uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-to-markdown-v1.txt
-uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v1.txt
-uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v2-en.txt
-uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v3-en-examples.txt
+uv run --no-sync ocrmd infer notes.jpg --task "笔记转 Markdown"
+uv run --no-sync ocrmd infer notes.jpg --task "文档转 Markdown"
 ```
 
 | 参数 | 行为 |
 | --- | --- |
 | `image` | 单帧图片路径；多页 PDF、动画须先拆成单张图片 |
 | `--model DIR` | 完整本地模型或 checkpoint；省略时使用资源锁中的 `ovisocr3` |
-| `--task NAME` | 默认 `文档转 Markdown`，含空格的任务名须加引号 |
+| `--task NAME` | 默认 `笔记转 Markdown`，含空格的任务名须加引号 |
 | `--prompt FILE` | 覆盖任务提示词；仍按 `--task` 决定输出格式。显式提供提示词时不再为本地 checkpoint 回退查找基座 prompts |
 | `-o/--output DIR` | 新结果目录；省略时自动创建于 `<workspace>/runs/`，拒绝覆盖已有目录 |
 | `--workspace DIR` | 默认 `.ocrmd`；读取 v4 锁文件，旧资源先执行 `migrate` |
@@ -167,24 +166,21 @@ uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v3-en-exa
 | `--min-pixels N` | 默认 200704（448 × 448），不得小于 1024 |
 | `--max-pixels N` | 默认 8294400（2880 × 2880），不得小于最小预算 |
 
-任务名为：`文字识别`、`文档转 Markdown`、`结构化文档 JSON`、`版面检测`、`公式识别`、`图表解析`、`信息提取`。
+任务名为：`笔记转 Markdown`、`文字识别`、`文档转 Markdown`、`结构化文档 JSON`、`版面检测`、`公式识别`、`图表解析`、`信息提取`。
 
-模型只从本地加载；完整 checkpoint 需包含配置、权重及 tokenizer/processor。未指定 `--prompt` 且缺少 prompts 时，单页推理复用已同步原始模型的提示词。暂不直接加载 LoRA adapter，需先合并导出；使用完整、自包含的本地模型时不要求资源清单。
+模型只从本地加载；完整 checkpoint 需包含配置、权重及 tokenizer/processor。默认笔记任务使用项目提示词，不依赖模型 prompts。选择官方任务、未指定 `--prompt` 且缺少 prompts 时，单页推理复用已同步原始模型的提示词。暂不直接加载 LoRA adapter，需先合并导出；使用完整、自包含的本地模型时不要求资源清单。
 
 Markdown 任务保存 `input.png`、`prompt.txt`、`raw.md`、`output.md`、`metadata.json` 和有效图片裁剪；其他任务保存 `raw.txt`、`output.txt`，不保证模型文本是有效 JSON。内容不默认润色、纠错或重写。`complete` 只表示执行完成，不证明识别准确。详细输出协议见[推理结果与失败语义](implementation-guide.md#152-结果状态与失败语义)。
 
 ### 3.1 笔记结构重建提示词
 
-笔记任务使用中文 [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt) 作为当前任务约定，覆盖正文保真、阅读顺序、标题、列表、目录、旁注、修改痕迹、公式、表格、代码和不确定片段。它用于统一后续标注、训练及推理的目标，不代表原模型已能遵守全部规则。需显式传入 `--prompt`，任务保持 `文档转 Markdown`；不传该参数时仍使用模型官方提示词。从已安装 wheel 使用时需自行提供提示词文件路径。
+笔记任务使用中文 [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt) 作为当前任务约定，覆盖正文保真、阅读顺序、标题、列表、目录、旁注、修改痕迹、公式、表格、代码和不确定片段。它用于统一后续标注、训练及推理的目标，不代表原模型已能遵守全部规则。已注册为默认任务 `笔记转 Markdown`（记录标识 `notes-to-markdown-v1`），`infer` 和 `benchmark` 不传参数即可使用。仓库运行直接读取该文件，wheel 安装使用 `ocrmd_inference/prompts/` 内的同版本快照；修改提示词时须同步更新快照并核对内容。`--prompt` 可覆盖提示词；显式选择 `--task "文档转 Markdown"` 可使用官方提示词。
 
 | 提示词 | 用途 |
 | --- | --- |
 | [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt) | 当前中文笔记任务约定，后训练与推理应固定相同版本及实际提示词哈希 |
-| [notes-markdown-v1.txt](../prompts/notes-markdown-v1.txt) | 中文详细规则，保留作对照 |
-| [notes-markdown-v2-en.txt](../prompts/notes-markdown-v2-en.txt) | 详细英文规则，说明正文保真、标题层级、列表归属、箭头分支及代码格式 |
-| [notes-markdown-v3-en-examples.txt](../prompts/notes-markdown-v3-en-examples.txt) | 在 v2 全文后追加通用结构变换示例，用于检验示例是否改善格式遵循 |
 
-`notes-markdown-*` 保留为历史实验对照，不与当前任务约定混用。对照实验应固定输入、模型、像素与生成预算，分别保存新结果目录及提示词快照。示例只演示语法，不应包含待评测页面的原文、参考答案或专门指定的层级；检查输出是否误抄示例内容、改变编号或新增正文。版本号不代表效果排名，实际验收见[作者变更记录](CHANGELOG/)。
+旧 `notes-markdown-*` 实验提示词可从 Git 历史查阅，不与当前任务约定混用。对照实验应固定输入、模型、像素与生成预算，分别保存新结果目录及提示词快照。示例只演示语法，不应包含待评测页面的原文、参考答案或专门指定的层级；检查输出是否误抄示例内容、改变编号或新增正文。版本号不代表效果排名，实际验收见[作者变更记录](CHANGELOG/)。
 
 当前约定使用 `<del>...</del>` 保留明确删除且可读的内容，无法辨认的可见片段使用已有 bbox 图片引用保留证据，不猜补文字。需连同 `images/` 保存与审阅输出；模型未输出有效坐标时不能自动获得正确裁剪。完整约定及标注边界见[实施指导](implementation-guide.md#23-当前笔记任务约定)。
 
@@ -192,7 +188,7 @@ Markdown 任务保存 `input.png`、`prompt.txt`、`raw.md`、`output.md`、`met
 
 ## 4. benchmark：批量评测
 
-必须且只能选择 `--baseline` 或 `--model DIR`。默认使用固定 OmniDocBench 中的 70 页简体中文笔记，当前字符序列指标不是官方总分，也不等同于手写标签子集或结构准确率。
+必须且只能选择 `--baseline` 或 `--model DIR`。`--baseline` 仅选择原始模型，默认任务仍为项目的 `笔记转 Markdown`。默认使用固定 OmniDocBench 中的 70 页简体中文笔记，当前字符序列指标不是官方总分，也不等同于手写标签子集或结构准确率。
 
 ```bash
 uv run --no-sync ocrmd sync --resources ovisocr3 omnidocbench
@@ -200,7 +196,6 @@ uv run --no-sync ocrmd benchmark --baseline --limit 2 --device cpu --max-new-tok
 uv run --no-sync ocrmd benchmark --baseline -o .ocrmd/benchmarks/base
 uv run --no-sync ocrmd benchmark --model experiments/checkpoint-1000 --compare-to .ocrmd/benchmarks/base/report.json
 uv run --no-sync ocrmd benchmark --baseline --dataset testset/samples.jsonl
-uv run --no-sync ocrmd benchmark --baseline --prompt prompts/notes-markdown-v1.txt --dataset devset/samples.jsonl
 uv run --no-sync ocrmd benchmark --baseline --prompt prompts/notes-to-markdown-v1.txt --dataset devset/samples.jsonl
 ```
 
@@ -213,7 +208,8 @@ uv run --no-sync ocrmd benchmark --baseline --prompt prompts/notes-to-markdown-v
 | `--baseline` | 选择资源锁中的原始 OvisOCR3；与 `--model` 二选一 |
 | `--model DIR` | 完整本地模型或 checkpoint，不直接加载 adapter |
 | `--dataset PATH` | OmniDocBench 目录或参考 Markdown JSONL；省略时读取 `omnidocbench` 资源 |
-| `--prompt FILE` | 固定 Markdown 提示词；默认使用已同步基座提示词，而非 checkpoint 自带提示词 |
+| `--task NAME` | 默认 `笔记转 Markdown`；可选择 `文档转 Markdown` 使用已同步基座的官方提示词 |
+| `--prompt FILE` | 覆盖所选任务的 Markdown 提示词；默认使用项目 `notes-to-markdown-v1` |
 | `--limit N` | 按图片相对路径排序后取前 N 页，不随机抽样 |
 | `--compare-to FILE` | 已完成的报告；样本/内容哈希、提示词、评分协议和生成参数必须一致 |
 | `-o/--output DIR` | 新目录；默认自动创建于 `<workspace>/benchmarks/`，拒绝覆盖 |

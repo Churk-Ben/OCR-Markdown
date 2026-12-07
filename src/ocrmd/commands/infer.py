@@ -9,6 +9,7 @@ from ocrmd.command import Argument, Command, positive_int
 from ocrmd.resources import select_model
 from ocrmd_bootstrap import InitError
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, infer
+from ocrmd_inference.tasks import project_prompt_path
 from ocrmd_utils import get_logger
 
 logger = get_logger("cli.infer")
@@ -19,7 +20,9 @@ def run(args: argparse.Namespace) -> int:
     workspace = args.workspace.expanduser().resolve()
     output = args.output or workspace / "runs" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{uuid4().hex[:8]}"
     try:
-        model = select_model(workspace, args.model, fallback_prompts=args.prompt is None)
+        model = select_model(
+            workspace, args.model, fallback_prompts=args.prompt is None and project_prompt_path(args.task) is None
+        )
         logger.info("模型：%s@%s\n结果目录：%s", model.repo_id, model.revision, output)
         result = infer(
             InferenceOptions(
@@ -50,9 +53,9 @@ INFER_COMMAND = Command(
     handler=run,
     arguments=(
         Argument(("--model",), {"type": Path, "help": "完整本地模型或 checkpoint 目录；默认使用初始化模型"}),
-        Argument(("--prompt",), {"type": Path, "help": "自定义 UTF-8 提示词文件；省略时使用模型任务提示词"}),
+        Argument(("--prompt",), {"type": Path, "help": "自定义 UTF-8 提示词文件；优先于所选任务提示词"}),
         Argument(
-            ("--task",), {"choices": tuple(TASKS), "default": DEFAULT_TASK, "help": "识别任务，默认文档转 Markdown"}
+            ("--task",), {"choices": tuple(TASKS), "default": DEFAULT_TASK, "help": f"识别任务，默认{DEFAULT_TASK}"}
         ),
         Argument(("image",), {"type": Path, "help": "单张图片路径"}),
         Argument(("-o", "--output"), {"type": Path, "help": "新结果目录；默认在资源目录的 runs 下创建"}),

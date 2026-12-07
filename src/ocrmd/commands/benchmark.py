@@ -9,7 +9,8 @@ from ocrmd.command import Argument, Command, positive_int
 from ocrmd.resources import model_from_workspace, select_model
 from ocrmd_bootstrap import InitError, dataset_record, load_manifest
 from ocrmd_evaluation import BenchmarkOptions, EvaluationError, evaluate
-from ocrmd_inference import InferenceError
+from ocrmd_inference import DEFAULT_TASK, InferenceError
+from ocrmd_inference.tasks import MARKDOWN_TASKS
 from ocrmd_utils import get_logger, resolve_within
 
 logger = get_logger("cli.benchmark")
@@ -31,7 +32,7 @@ def run(args: argparse.Namespace) -> int:
                 raise EvaluationError("数据集尚未就绪，请执行 ocrmd sync --resources omnidocbench 或指定 --dataset")
             dataset = resolve_within(workspace, record["local_path"])
         prompt = args.prompt
-        if prompt is None:
+        if prompt is None and args.task == "文档转 Markdown":
             base = model_from_workspace(workspace, baseline=True)
             prompt = base.directory / "prompts/document_markdown.txt"
         report = evaluate(
@@ -40,6 +41,7 @@ def run(args: argparse.Namespace) -> int:
                 dataset=dataset,
                 output=output,
                 prompt_path=prompt,
+                task=args.task,
                 baseline=args.baseline,
                 device=args.device,
                 max_new_tokens=args.max_new_tokens,
@@ -72,7 +74,10 @@ BENCHMARK_COMMAND = Command(
         Argument(("--baseline",), {"action": "store_true", "help": "使用初始化的原始 OvisOCR3；与 --model 互斥"}),
         Argument(("--model",), {"type": Path, "help": "完整本地模型或 checkpoint；与 --baseline 二选一"}),
         Argument(("--dataset",), {"type": Path, "help": "OmniDocBench 目录或参考 Markdown JSONL 清单"}),
-        Argument(("--prompt",), {"type": Path, "help": "固定 Markdown 提示词文件；默认使用初始化基座的提示词"}),
+        Argument(("--prompt",), {"type": Path, "help": "固定 Markdown 提示词文件；优先于所选任务提示词"}),
+        Argument(
+            ("--task",), {"choices": MARKDOWN_TASKS, "default": DEFAULT_TASK, "help": f"评测任务，默认{DEFAULT_TASK}"}
+        ),
         Argument(("--limit",), {"type": positive_int, "help": "按图片路径排序后取前 N 页；仅用于小规模验证"}),
         Argument(("--compare-to",), {"type": Path, "help": "已完成的 report.json；只比较协议完全相同的报告"}),
         Argument(("-o", "--output"), {"type": Path, "help": "新结果目录；默认在资源目录的 benchmarks 下创建"}),
