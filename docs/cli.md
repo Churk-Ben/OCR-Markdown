@@ -149,6 +149,8 @@ uv run --no-sync ocrmd infer notes.jpg --model experiments/checkpoint-1000
 uv run --no-sync ocrmd infer formula.png --task "公式识别" -o .ocrmd/runs/formula-01
 uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
 uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v1.txt
+uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v2-en.txt
+uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-markdown-v3-en-examples.txt
 ```
 
 | 参数 | 行为 |
@@ -172,7 +174,15 @@ Markdown 任务保存 `input.png`、`prompt.txt`、`raw.md`、`output.md`、`met
 
 ### 3.1 笔记结构重建提示词
 
-仓库提供试验版 [notes-markdown-v1.txt](../prompts/notes-markdown-v1.txt)，明确允许规范标题、编号分隔符及列表缩进，同时禁止正文改述。该文件不替换模型官方提示词，也不改写历史运行目录；需显式传入 `--prompt`，默认任务保持 `文档转 Markdown`。从已安装 wheel 使用时需自行提供该提示词文件路径。
+仓库提供以下版本化试验提示词，明确允许规范标题、编号分隔符及列表缩进，同时禁止正文改述。需显式传入 `--prompt`，默认任务保持 `文档转 Markdown`；不传该参数时仍使用模型官方提示词。从已安装 wheel 使用时需自行提供提示词文件路径。
+
+| 提示词 | 用途 |
+| --- | --- |
+| [notes-markdown-v1.txt](../prompts/notes-markdown-v1.txt) | 中文详细规则，保留作对照 |
+| [notes-markdown-v2-en.txt](../prompts/notes-markdown-v2-en.txt) | 详细英文规则，说明正文保真、标题层级、列表归属、箭头分支及代码格式 |
+| [notes-markdown-v3-en-examples.txt](../prompts/notes-markdown-v3-en-examples.txt) | 在 v2 全文后追加通用结构变换示例，用于检验示例是否改善格式遵循 |
+
+对照实验应固定输入、模型、像素与生成预算，分别保存新结果目录及提示词快照。示例只演示语法，不应包含待评测页面的原文、参考答案或专门指定的层级；检查输出是否误抄示例内容、改变编号或新增正文。各版本是实验候选，不保证后一个版本优于前一个版本，实际验收见[作者变更记录](CHANGELOG/)。
 
 先在独立开发样例上核验标题层级、列表父子关系、条目续行和非连续编号的实际渲染结果，确认正文没有增删改写后再固定提示词版本。仅换提示词不能保证结构正确；当前不做自动重编号或基于纯文本猜测层级的后处理。
 

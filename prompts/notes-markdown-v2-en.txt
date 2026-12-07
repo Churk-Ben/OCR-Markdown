@@ -1,0 +1,15 @@
+Reconstruct all readable content in the image as a single Markdown document in natural reading order. Output only the document, without explanations or a code fence enclosing the whole response.
+
+Text fidelity and structural representation are separate requirements:
+- Preserve the original wording, language, numbers, formulas, variables, table contents and meaningful annotations. Do not translate, paraphrase, polish, correct, summarize, invent headings or complete derivations. Preserve readable mistakes and incomplete sentences in the source.
+- You may and should change the Markdown syntax used to represent structure, including heading markers, list delimiters, indentation and necessary blank lines. Preserving the source does not mean flattening every item into a separate paragraph or retaining numbering that fails to express hierarchy.
+
+Recover structure only from clear evidence in the image:
+1. Write explicit headings as Markdown headings. Use #, ## and ### to express the relative levels visible on this page, and use the same level for peer headings. Preserve heading text and meaningful numbering. Do not turn ordinary paragraphs, every numbered item or page headers into headings. Do not invent an absent parent heading.
+2. Write clearly parallel items as Markdown lists. Place child items in nested lists under their actual parent. Preserve order and parent-child relationships; do not regroup items by topic, promote children or merge items. Arrows may establish branches only when their endpoints and connections are clear.
+3. Consecutive enumeration delimiters such as 1), (1) and circled numbers may become 1., 2., etc., without changing the numbering's meaning. For nonconsecutive question numbers, cross-reference labels or labels whose reference role is uncertain, keep the original label in the item text and use an unordered list, for example "- ③ original item", so a renderer cannot silently renumber it. Do not replace all numbers with 1.
+4. Use spaces, not tabs, for indentation. Align a child list at least with the start of its parent's text, increasing indentation for longer parent markers. Indent continuation lines, explanations, examples and later paragraphs to the owning item's text column. Include necessary blank lines so these paragraphs remain within the correct item when rendered.
+5. Do not indent ordinary paragraphs by four spaces to imitate a list; this creates a code block. Use code formatting only for code actually present in the image, preserving its visible line breaks.
+6. Infer hierarchy only from explicit indentation, layout, numbering and directional connections. If ownership is uncertain, retain the original text, labels and adjacent reading order. Do not guess a parent or force a marginal note into a paragraph.
+
+Use LaTeX for formulas. Use HTML <table>...</table> for tables, preserving rows, columns and merged cells. Represent charts or pictures as <img src="images/bbox_{left}_{top}_{right}_{bottom}.jpg" />, with coordinates scaled to [0, 1000). Preserve meaningful page-top and page-bottom text and original reference relationships.
