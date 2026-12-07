@@ -1,5 +1,32 @@
 # Churk_Ben 的变更与验收记录
 
+## 2026-12-07
+
+### 验证手写笔记提示词、结构化输出与输入尺度
+
+- 目的：针对已有四次推理中手写页无法表达标题、父子条目和箭头分支的问题，使用现有单页入口做小范围实测。未修改推理代码、默认提示词、依赖或历史产物；没有将未经验证的层级猜测加入后处理。
+- 历史对照：`20261206T152142-edc064f2` / `20261207T082812-a032f774` 为同一印刷页面，中文详细提示词生成 8 个 Markdown 标题与 13 个列表项，默认提示词生成 0 个标题与 5 个列表项；两者均未恢复原图代码块。`20261206T152251-11fd8163` / `20261207T083454-f3152ade` 为同一手写页，两者均无 Markdown 标题或列表，仅三处空格/标点差异。目录均位于 `.ocrmd/runs/`；每组原始输入 SHA-256 相同，四次均为 `complete/eos`，`raw.md` 与 `output.md` 字节一致。
+- 新实验输入为 `tmp/notes2.jpg`，SHA-256 为 `416d51fbd0a305a481e23d112cfbce3b099671a04af89a364b0fe11f6c1d2eb4`；固定 OvisOCR3 revision `5b252386ba615bd464a5a26597560eaba87dae5c`、RTX 5070、bfloat16、SDPA、贪心解码、关闭思考、4096-token 上限。沿用本机已安装 CUDA 环境，以 `uv run --no-sync` 调用，没有联网下载。
+
+| 新运行目录（`.ocrmd/runs/` 下） | 相对于默认手写页对照的变化 | 实际结果 | 输出 tokens / 总耗时 |
+| --- | --- | --- | --- |
+| `20261207-notes2-concise-zh` | 中文简短提示词，明确标题、保留编号的列表、四空格子项及箭头分支 | 0 个 Markdown 标题、0 个列表项，仍保留 `5(-2`、`低效进程通信` 和管道符误识别为 `1` | 340 / 19.28 秒 |
+| `20261207-notes2-concise-en` | 语义对应的英文简短提示词 | 0 个 Markdown 标题、0 个列表项，保留相同关键识别错误 | 341 / 15.42 秒 |
+| `20261207-notes2-structured` | 官方 `结构化文档 JSON` 任务 | 可解析 JSON，共 22 块：1 个 header、20 个 text、1 个 footer；无标题类别或父子关系字段，未表达箭头分支，并将唤醒说明与成对使用提示合并为一个块 | 1572 / 55.21 秒 |
+| `20261207-notes2-default-1mp` | 官方 Markdown 提示词，仅将 `--max-pixels` 设为 1048576 | 0 个 Markdown 标题、0 个列表项；`5c-2` 识别正确，但出现 `Ic-1`、`再做进程通信`、`共享存储系统` 等新差异，不能采纳为改进 | 342 / 15.59 秒 |
+
+- 复现入口如下，`-o` 必须指定未存在的目录。两份候选提示词位于 `.ocrmd/experiments/notes-structure-20261207/`，实际使用文本也分别保存于对应运行目录的 `prompt.txt`；实验产物不纳入 Git。
+
+  ```powershell
+  uv run --no-sync ocrmd infer tmp/notes2.jpg --device cuda --prompt .ocrmd/experiments/notes-structure-20261207/concise-zh.txt
+  uv run --no-sync ocrmd infer tmp/notes2.jpg --device cuda --prompt .ocrmd/experiments/notes-structure-20261207/concise-en.txt
+  uv run --no-sync ocrmd infer tmp/notes2.jpg --device cuda --task '结构化文档 JSON'
+  uv run --no-sync ocrmd infer tmp/notes2.jpg --device cuda --max-pixels 1048576
+  ```
+
+- 验收：四次新运行退出码均为 0，元数据均为 `complete/eos`，原始与输出文件字节一致；结构化输出通过 JSON 解析。前三次图像网格为 `[1, 144, 114]`，像素预算实验变为 `[1, 70, 56]`，确认尺度参数实际生效。逐项对照原图、文本差异与结构标记；Git 空白检查通过。本次仅记录真实模型实验，未新增或运行代码测试。
+- 边界：只有一张手写开发样例，未建立完整人工转写金标、未计算 CER 或正式结构分数，标题/列表计数仅为诊断信息；单次耗时不是性能基准，未验证其他页面、训练效果或第二阶段重建。现有证据不足以推广任何新提示词或降低默认像素预算。后续应先补充人工核验的手写层级样例及独立验证集，再验证小样本结构监督；若试验第二阶段重建，应同时使用原图/坐标和正文保真约束，不依据编号文本直接猜测归属。
+
 ## 2026-12-06
 
 ### 明确笔记结构重建提示词与验收边界
