@@ -1,6 +1,8 @@
-"""读取本地参考 Markdown 清单或 OmniDocBench 中文笔记块标注。"""
+"""读取 CASIA 测试行、本地参考清单或 OmniDocBench 中文笔记块标注。"""
 
+import csv
 import json
+import random
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +15,7 @@ class EvaluationError(Exception):
 
 @dataclass(frozen=True)
 class Sample:
-    """单页输入与不经模型生成的参考文本。"""
+    """图像输入与不经模型生成的参考文本。"""
 
     name: str
     image: Path
@@ -30,13 +32,61 @@ def _local_file(root: Path, value: str) -> Path:
     return path
 
 
-def load_samples(source: Path, limit: int | None = None) -> tuple[list[Sample], dict]:
-    """固定文件顺序；JSONL 相对路径基于清单，目录按官方中文笔记分类筛选。"""
+def _casia_test(annotation: Path) -> tuple[list[Sample], dict]:
+    """只读取 sync 导出的 test 行，核对索引、图片归属和本地总数。"""
+    root = annotation.parent
+    samples = []
+    try:
+        with annotation.open(encoding="utf-8", newline="") as stream:
+            rows = csv.reader(stream, delimiter="\t", strict=True)
+            if next(rows, None) != ["split", "index", "image", "text"]:
+                raise EvaluationError("CASIA 标签表头应为 split、index、image、text")
+            for row in rows:
+                if len(row) != 4 or row[0] not in {"train", "test"}:
+                    raise EvaluationError(f"CASIA 第 {rows.line_num} 行格式或 split 无效")
+                split, number, name, text = row
+                if split != "test":
+                    continue
+                if not number.isdecimal() or name != f"images/test/{int(number):06d}.png" or not text.strip():
+                    raise EvaluationError(f"CASIA 第 {rows.line_num} 行索引、图片或参考无效")
+                image = _local_file(root, name)
+                if image != root / name:
+                    raise EvaluationError(f"CASIA 测试图片路径不可重定向：{name}")
+                samples.append(Sample(name, image, text))
+    except csv.Error as exc:
+        raise EvaluationError(f"CASIA 标签解析失败：{exc}") from exc
+    protocol = {"format": "casia-line-test-v1", "split": "test"}
+    if (root / "meta.json").is_file():
+        meta = json.loads(_local_file(root, "meta.json").read_text(encoding="utf-8"))
+        if meta["counts"]["test"] != len(samples):
+            raise EvaluationError("CASIA 测试行数与 meta.json 不一致，请检查同步结果")
+        protocol.update(
+            {key: meta[key] for key in ("repo_id", "resolved_revision", "mode", "selection") if key in meta}
+        )
+        protocol["upstream_test_samples"] = meta.get("available", {}).get("test")
+    return samples, protocol
+
+
+def load_samples(
+    source: Path, limit: int | None = None, *, seed: int | None = None, plain_text: bool | None = None
+) -> tuple[list[Sample], dict]:
+    """按图片名排序，指定种子时无放回抽样并恢复原顺序。"""
     source = source.expanduser().resolve()
     if limit is not None and limit < 1:
         raise EvaluationError("样本上限必须大于零")
+    if seed is not None and limit is None:
+        raise EvaluationError("随机抽样必须指定样本上限")
     samples = []
-    if source.is_dir():
+    if source.is_dir() and (source / "labels.tsv").is_file():
+        source = _local_file(source, "labels.tsv")
+    if source.suffix == ".tsv":
+        if plain_text is False:
+            raise EvaluationError("CASIA 测试行仅适用文字识别任务")
+        annotation = source
+        samples, protocol = _casia_test(annotation)
+    elif source.is_dir():
+        if plain_text:
+            raise EvaluationError("OmniDocBench 目录需显式选择 Markdown 任务")
         annotation = source / "OmniDocBench.json"
         pages = json.loads(annotation.read_text(encoding="utf-8"))
         for page in pages:
@@ -66,12 +116,20 @@ def load_samples(source: Path, limit: int | None = None) -> tuple[list[Sample], 
             image = _local_file(source.parent, item["image"])
             reference = _local_file(source.parent, item["reference"]).read_text(encoding="utf-8")
             samples.append(Sample(item["image"], image, reference))
-        protocol = {"format": "markdown-jsonl-v1", "scope": "参考 Markdown 字符序列比较；不是结构准确率"}
+        if plain_text:
+            protocol = {"format": "text-jsonl-v1", "scope": "参考纯文本字符序列比较"}
+        else:
+            protocol = {"format": "markdown-jsonl-v1", "scope": "参考 Markdown 字符序列比较；不是结构准确率"}
     samples.sort(key=lambda sample: sample.name)
     if len({sample.name for sample in samples}) != len(samples):
         raise EvaluationError("测试清单含重复图片标识")
     total = len(samples)
-    samples = samples[:limit]
+    if seed is not None and limit is not None:
+        indices = sorted(random.Random(seed).sample(range(total), min(limit, total)))
+        samples = [samples[i] for i in indices]
+        protocol["seed"] = seed
+    else:
+        samples = samples[:limit]
     if not samples or any(not sample.reference.strip() for sample in samples):
         raise EvaluationError("测试集为空或包含空参考；空参考样本须另行评测")
     protocol.update(source=str(annotation), available_samples=total, selected_samples=len(samples), limit=limit)
