@@ -32,6 +32,7 @@ module-name = [
     "ocrmd",
     "ocrmd_inference",
     "ocrmd_bootstrap",
+    "ocrmd_data",
     "ocrmd_evaluation",
     "ocrmd_utils",
 ]
