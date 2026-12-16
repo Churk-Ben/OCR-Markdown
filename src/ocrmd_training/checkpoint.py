@@ -7,7 +7,7 @@ from pathlib import Path
 
 import torch
 
-from ocrmd_training import PARAMETERS
+from ocrmd_training import HYBRID_PARAMETERS, PARAMETERS
 
 
 def save_snapshot(output: Path, state: dict, trainable: dict, optimizer, scheduler) -> None:
@@ -38,17 +38,21 @@ def restore_snapshot(output: Path, current: dict, trainable: dict, optimizer, sc
     if snapshot["format"] != 1:
         raise ValueError("不支持的训练快照格式")
     saved = snapshot["state"]
-    for name in PARAMETERS:
+    if saved.get("arch") != current.get("arch"):
+        raise ValueError("训练快照架构不一致")
+    hybrid = current.get("arch") == "hybrid"
+    for name in HYBRID_PARAMETERS if hybrid else PARAMETERS:
         if saved["options"][name] != current["options"][name]:
             raise ValueError(f"续训参数与原计划不一致：{name}")
-    for key in ("revision", "repo_id"):
-        if saved["options"]["model"][key] != current["options"]["model"][key]:
-            raise ValueError("续训基座与原计划不一致")
+    if not hybrid:
+        for key in ("revision", "repo_id"):
+            if saved["options"]["model"][key] != current["options"]["model"][key]:
+                raise ValueError("续训基座与原计划不一致")
+    inputs = ("tokenizer_sha256",) if hybrid else ("prompt_sha256", "chat_template_sha256")
     for key in (
         "train_sha256",
         "validation_sha256",
-        "prompt_sha256",
-        "chat_template_sha256",
+        *inputs,
         "planned_steps",
         "device",
         "dtype",
@@ -57,18 +61,16 @@ def restore_snapshot(output: Path, current: dict, trainable: dict, optimizer, sc
         if saved[key] != current[key]:
             raise ValueError(f"续训条件已变化：{key}")
     if list(snapshot["weights"]) != list(trainable):
-        raise ValueError("快照参数与 LoRA 模块不匹配")
+        raise ValueError("快照参数与训练模块不匹配")
     for row in saved["epochs"]:
         name = row["checkpoint"]
         if not re.fullmatch(r"checkpoint-\d+(?:-attempt-\d+)?", name) or (output / name).is_symlink():
-            raise ValueError("快照中的适配器目录无效")
+            raise ValueError("快照中的模型目录无效")
     if saved["epochs"]:
         best = saved["best_checkpoint"]
-        if (
-            best not in {row["checkpoint"] for row in saved["epochs"]}
-            or not (output / best / "adapter_model.safetensors").is_file()
-        ):
-            raise ValueError("缺少已选中的最佳适配器")
+        weights = "model.safetensors" if hybrid else "adapter_model.safetensors"
+        if best not in {row["checkpoint"] for row in saved["epochs"]} or not (output / best / weights).is_file():
+            raise ValueError("缺少已选中的最佳权重")
     with torch.no_grad():
         for name, param in trainable.items():
             param.copy_(snapshot["weights"][name])

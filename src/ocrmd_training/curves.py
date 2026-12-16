@@ -34,11 +34,12 @@ def write_curves(output: Path, state: dict) -> None:
     """以优化器更新次数为横轴，CER 仅在实际执行验证的位置绘点。"""
     rows = [json.loads(line) for line in (output / "steps.jsonl").read_text(encoding="utf-8").splitlines()]
     steps = rows[-1]["step"]
+    architecture = "CNN + Transformer" if state.get("arch") == "hybrid" else "OvisOCR3"
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 676" width="1080" height="676" '
         'font-family="sans-serif" font-size="13" fill="#33465b">',
         '<rect width="1080" height="676" fill="#eef3f6"/>',
-        '<text x="24" y="44" font-size="24" font-weight="700">OvisOCR3 · 手写行训练</text>',
+        f'<text x="24" y="44" font-size="24" font-weight="700">{architecture} · 手写行训练</text>',
         f'<text x="1056" y="44" text-anchor="end">横轴为优化器更新次数 · 已更新 {steps} 步 · 右上角为最新值</text>',
     ]
     for x, y, key, title, color in (

@@ -1,4 +1,4 @@
-"""OvisOCR3 手写行监督微调。导入公开接口时无需加载训练依赖。"""
+"""手写行从零训练与 OvisOCR3 监督微调，按需导入训练依赖。"""
 
 import math
 import tomllib
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ocrmd_inference import ModelSpec
 
-__all__ = ["TrainOptions", "load_config", "train"]
+__all__ = ["HybridOptions", "TrainOptions", "load_config", "train"]
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,31 @@ class TrainOptions:
 PARAMETERS = {field.name: field.default for field in fields(TrainOptions) if field.default is not MISSING}
 
 
+@dataclass(frozen=True)
+class HybridOptions:
+    """独立于预训练基座的双头网络训练参数。"""
+
+    dataset: Path
+    prepared: Path
+    output: Path
+    device: str = "auto"
+    seed: int = 42
+    epochs: int = 1
+    batch_size: int = 8
+    learning_rate: float = 3e-4
+    limit: int | None = None
+    validation_limit: int | None = None
+    max_steps: int | None = None
+    save_steps: int = 100
+    patience: int | None = None
+
+    def __post_init__(self):
+        _check_parameters({name: getattr(self, name) for name in HYBRID_PARAMETERS})
+
+
+HYBRID_PARAMETERS = {field.name for field in fields(HybridOptions) if field.default is not MISSING}
+
+
 def _check_parameters(values: dict) -> None:
     for name, value in values.items():
         if name not in PARAMETERS:
@@ -69,8 +94,11 @@ def load_config(path: Path) -> dict:
     return document["training"]
 
 
-def train(options: TrainOptions, *, resume: bool = False) -> dict:
-    """运行训练、验证和最佳适配器的合并导出。"""
-    from ocrmd_training.trainer import run
+def train(options: TrainOptions | HybridOptions, *, resume: bool = False) -> dict:
+    """按训练选项选择从零训练或基座微调。"""
+    if isinstance(options, HybridOptions):
+        from ocrmd_training.hybrid import run
+    else:
+        from ocrmd_training.trainer import run
 
     return run(options, resume=resume)
