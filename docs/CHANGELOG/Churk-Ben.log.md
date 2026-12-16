@@ -2,6 +2,11 @@
 
 ## 2026-12-16
 
+### 适配 OvisOCR3 手写行 SFT 批处理
+
+- 新增并列包 `ocrmd_training`，以 `training` 可选依赖组复用推理依赖和 PEFT 0.22.0。按 Apache-2.0 保留来源，参考固定提交的 [olmOCR QwenDataCollator](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/train/train.py)，使用 OvisOCR3 processor 组织变长视觉 patch、网格和文本。训练与推理共用非思考前缀。
+- 本机 CPU 用 train/000001、000002 验证合批，序列长度 466 和 317，22 个回答与结束 token 参与监督。`answer_loss` 的平均损失及模型内置完整投影损失均约 0.000316745，数值对照通过。锁文件、Ruff 和单图推理 8 项测试通过，尚未在 GPU 核验。
+
 ### 接入数据准备命令与独立验证集评测
 
 - 新增 `ocrmd prepare` 和 `benchmark --validation DIR`。默认评测仍读取 CASIA test，验证协议单独记录完整验证清单指纹。更新命令行手册与实施指导。

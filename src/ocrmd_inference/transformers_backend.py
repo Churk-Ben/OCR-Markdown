@@ -45,6 +45,12 @@ def _select_dtype(device: str, torch) -> torch.dtype:
     return torch.float32
 
 
+def generation_prefix(processor, prompt: str) -> str:
+    """训练与生成共用的图文顺序及非思考回答前缀。"""
+    messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
+    return processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+
+
 class TransformersGenerator:
     """在一次批量运行内复用模型与 processor，不共享跨运行全局缓存。"""
 
@@ -79,10 +85,7 @@ class TransformersGenerator:
             )
             self.key = key
         processor, model = self.processor, self.model
-        messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
-        formatted = processor.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
-        )
+        formatted = generation_prefix(processor, prompt)
         inputs = processor(
             text=[formatted],
             images=[image],

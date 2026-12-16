@@ -3,6 +3,7 @@ name = "ocr-markdown"
 version = "0.1.0"
 description = "手写笔记识别与 Markdown 重建工具"
 readme = "README.md"
+license-files = ["LICENSE"]
 authors = [{ name = "Churk-Ben", email = "churk_ben@163.com" }]
 requires-python = ">=3.12"
 dependencies = [
@@ -14,6 +15,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+training = [
+    "ocr-markdown[inference]",
+    "peft==0.22.0",
+]
 inference = [
     "torch==2.11.0",
     "torchvision==0.26.0",
@@ -33,6 +38,7 @@ module-name = [
     "ocrmd_inference",
     "ocrmd_bootstrap",
     "ocrmd_data",
+    "ocrmd_training",
     "ocrmd_evaluation",
     "ocrmd_utils",
 ]
