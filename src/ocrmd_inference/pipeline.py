@@ -13,7 +13,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from ocrmd_inference.tasks import DEFAULT_TASK, MARKDOWN_TASKS, TASKS, project_prompt_path
+from ocrmd_inference.tasks import DEFAULT_TASK, MARKDOWN_TASKS, TASKS, output_extension, project_prompt_path
 from ocrmd_utils import write_json_atomic
 
 
@@ -197,7 +197,7 @@ def infer(options: InferenceOptions, *, generator=None) -> InferenceResult:
         metadata["timings_seconds"].update(generation.pop("timings_seconds"))
         metadata["generation"].update(generation)
         markdown = options.task in MARKDOWN_TASKS
-        extension = "md" if markdown else "txt"
+        extension = output_extension(options.task)
         (output / f"raw.{extension}").write_text(text, encoding="utf-8")
         (output / f"output.{extension}").write_text(text, encoding="utf-8")
         metadata["artifacts"].update(raw=f"raw.{extension}", output=f"output.{extension}")

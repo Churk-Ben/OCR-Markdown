@@ -45,7 +45,7 @@ uv run --no-sync ocrmd infer notes.jpg --device cpu
 uv sync --locked
 uv run --no-sync ocrmd sync                              # 交互选择，不默认下载全部
 uv run --no-sync ocrmd sync --list                       # 查看目录和锁记录，不联网
-uv run --no-sync ocrmd sync --resources ovisocr3 omnidocbench
+uv run --no-sync ocrmd sync --resources ovisocr3 casia
 uv run --no-sync ocrmd sync --resources casia             # 默认行数上限
 uv run --no-sync ocrmd sync --resources casia --full      # 补齐完整 split
 uv run --no-sync ocrmd sync --all                        # 明确下载全部登记资源
@@ -109,7 +109,7 @@ allow_patterns = ["images/**", "labels.jsonl"]
 
 行图策略支持二进制图片列，或含 `bytes` 的图片结构列；文本列必须为字符串。不支持仅外部图片路径、任意压缩包或任意配置脚本，新的传输格式需增加明确的下载策略。CASIA 是该策略的一项内置配置，不再有专用下载分支。
 
-`name` 是稳定的锁记录键，修改名称会产生另一条记录；同名覆盖必须提供完整规格。推理仍以 `ovisocr3` 为默认模型，默认评测仍使用 `omnidocbench`；登记其他模型不会自动改变这两个业务角色，其他模型可通过推理的 `--model` 指定本地目录。CASIA 用于辅助行级文字识别，前缀子集不代表整页结构监督或正式实验抽样方案，当前 benchmark 不直接读取其 TSV。
+`name` 是锁记录键。默认模型为 `ovisocr3`，文字识别评测使用 `casia`。其他模型通过 `--model` 指定本地目录。CASIA-HWDB2-line 仅限非商业科研，使用前请核对原始条款。
 
 ### 2.2 锁文件与恢复
 
@@ -148,7 +148,7 @@ uv run --no-sync ocrmd infer notes.jpg
 uv run --no-sync ocrmd infer notes.jpg --model experiments/checkpoint-1000
 uv run --no-sync ocrmd infer formula.png --task "公式识别" -o .ocrmd/runs/formula-01
 uv run --no-sync ocrmd infer notes.jpg --device cuda --max-new-tokens 4096
-uv run --no-sync ocrmd infer notes.jpg --prompt prompts/notes-to-markdown-v1.txt
+uv run --no-sync ocrmd infer line.png --prompt my-ocr-prompt.txt
 uv run --no-sync ocrmd infer notes.jpg --task "笔记转 Markdown"
 uv run --no-sync ocrmd infer notes.jpg --task "文档转 Markdown"
 ```
@@ -157,7 +157,7 @@ uv run --no-sync ocrmd infer notes.jpg --task "文档转 Markdown"
 | --- | --- |
 | `image` | 单帧图片路径；多页 PDF、动画须先拆成单张图片 |
 | `--model DIR` | 完整本地模型或 checkpoint；省略时使用资源锁中的 `ovisocr3` |
-| `--task NAME` | 默认 `笔记转 Markdown`，含空格的任务名须加引号 |
+| `--task NAME` | 默认 `文字识别`（`plain_ocr`），含空格的任务名须加引号 |
 | `--prompt FILE` | 覆盖任务提示词；仍按 `--task` 决定输出格式。显式提供提示词时不再为本地 checkpoint 回退查找基座 prompts |
 | `-o/--output DIR` | 新结果目录；省略时自动创建于 `<workspace>/runs/`，拒绝覆盖已有目录 |
 | `--workspace DIR` | 默认 `.ocrmd`；读取 v4 锁文件，旧资源先执行 `migrate` |
@@ -168,68 +168,70 @@ uv run --no-sync ocrmd infer notes.jpg --task "文档转 Markdown"
 
 任务名为：`笔记转 Markdown`、`文字识别`、`文档转 Markdown`、`结构化文档 JSON`、`版面检测`、`公式识别`、`图表解析`、`信息提取`。
 
-模型只从本地加载；完整 checkpoint 需包含配置、权重及 tokenizer/processor。默认笔记任务使用项目提示词，不依赖模型 prompts。选择官方任务、未指定 `--prompt` 且缺少 prompts 时，单页推理复用已同步原始模型的提示词。暂不直接加载 LoRA adapter，需先合并导出；使用完整、自包含的本地模型时不要求资源清单。
+模型只从本地加载；完整 checkpoint 需包含配置、权重及 tokenizer/processor。默认使用模型的 `prompts/plain_ocr.txt`。选择官方任务、未指定 `--prompt` 且缺少 prompts 时，单页推理复用已同步原始模型的提示词。暂不直接加载 LoRA adapter，需先合并导出；使用完整、自包含的本地模型时不要求资源清单。
 
-Markdown 任务保存 `input.png`、`prompt.txt`、`raw.md`、`output.md`、`metadata.json` 和有效图片裁剪；其他任务保存 `raw.txt`、`output.txt`，不保证模型文本是有效 JSON。内容不默认润色、纠错或重写。`complete` 只表示执行完成，不证明识别准确。详细输出协议见[推理结果与失败语义](implementation-guide.md#152-结果状态与失败语义)。
+默认保存 `input.png`、`prompt.txt`、`raw.txt`、`output.txt` 和 `metadata.json`。显式选择 Markdown 任务时保存 `raw.md`、`output.md` 和有效图片裁剪。内容不默认润色、纠错或重写。`complete` 只表示执行完成，不证明识别准确。详细输出协议见[推理结果与失败语义](implementation-guide.md#152-结果状态与失败语义)。
 
 ### 3.1 笔记结构重建提示词
 
-笔记任务使用中文 [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt) 作为当前任务约定，覆盖正文保真、阅读顺序、标题、列表、目录、旁注、修改痕迹、公式、表格、代码和不确定片段。它用于统一后续标注、训练及推理的目标，不代表原模型已能遵守全部规则。已注册为默认任务 `笔记转 Markdown`（记录标识 `notes-to-markdown-v1`），`infer` 和 `benchmark` 不传参数即可使用。仓库运行直接读取该文件，wheel 安装使用 `ocrmd_inference/prompts/` 内的同版本快照；修改提示词时须同步更新快照并核对内容。`--prompt` 可覆盖提示词；显式选择 `--task "文档转 Markdown"` 可使用官方提示词。
-
-| 提示词 | 用途 |
-| --- | --- |
-| [notes-to-markdown-v1.txt](../prompts/notes-to-markdown-v1.txt) | 当前中文笔记任务约定，后训练与推理应固定相同版本及实际提示词哈希 |
-
-旧 `notes-markdown-*` 实验提示词可从 Git 历史查阅，不与当前任务约定混用。对照实验应固定输入、模型、像素与生成预算，分别保存新结果目录及提示词快照。示例只演示语法，不应包含待评测页面的原文、参考答案或专门指定的层级；检查输出是否误抄示例内容、改变编号或新增正文。版本号不代表效果排名，实际验收见[作者变更记录](CHANGELOG/)。
-
-当前约定使用 `<del>...</del>` 保留明确删除且可读的内容，无法辨认的可见片段使用已有 bbox 图片引用保留证据，不猜补文字。需连同 `images/` 保存与审阅输出；模型未输出有效坐标时不能自动获得正确裁剪。完整约定及标注边界见[实施指导](implementation-guide.md#23-当前笔记任务约定)。
-
-先在独立开发样例上核验标题层级、列表父子关系、条目续行和非连续编号的实际渲染结果，确认正文没有增删改写后再固定提示词版本。仅换提示词不能保证结构正确；当前不做自动重编号或基于纯文本猜测层级的后处理。
+复查旧实验可显式指定 `--task "笔记转 Markdown"`，使用项目的 [notes-to-markdown-v1.txt](../src/ocrmd_inference/prompts/notes-to-markdown-v1.txt)。`--task "文档转 Markdown"` 使用模型官方文档提示词。单独传入提示词不会切换输出格式。任务约定见[实施指导](implementation-guide.md#23-当前笔记任务约定)。
 
 ## 4. benchmark：批量评测
 
-必须且只能选择 `--baseline` 或 `--model DIR`。`--baseline` 仅选择原始模型，默认任务仍为项目的 `笔记转 Markdown`。默认使用固定 OmniDocBench 中的 70 页简体中文笔记，当前字符序列指标不是官方总分，也不等同于手写标签子集或结构准确率。
+`benchmark` 默认以 `文字识别` 任务评测 CASIA-HWDB2-line。基座和完整本地模型均使用已同步基座的 `plain_ocr.txt`，可以用 `--prompt` 固定其他指令。执行比较时保持样本、提示词、聊天模板、设备和生成预算一致。
+
+### 4.1 准备资源和运行基线
 
 ```bash
-uv run --no-sync ocrmd sync --resources ovisocr3 omnidocbench
-uv run --no-sync ocrmd benchmark --baseline --limit 2 --device cpu --max-new-tokens 64
-uv run --no-sync ocrmd benchmark --baseline -o .ocrmd/benchmarks/base
-uv run --no-sync ocrmd benchmark --model experiments/checkpoint-1000 --compare-to .ocrmd/benchmarks/base/report.json
-uv run --no-sync ocrmd benchmark --baseline --dataset testset/samples.jsonl
-uv run --no-sync ocrmd benchmark --baseline --prompt prompts/notes-to-markdown-v1.txt --dataset devset/samples.jsonl
+uv run --no-sync ocrmd sync --resources ovisocr3 casia
+uv run --no-sync ocrmd benchmark --baseline --limit 20 --seed 20261211 --device cpu
+uv run --no-sync ocrmd benchmark --baseline --device cuda -o .ocrmd/benchmarks/casia-base
 ```
 
-第二条命令仅验证流程；短输出、小样本的分数不能作为正式效果结论。用于对比的两次正式运行需采用相同数据、提示词和生成参数。
+第二条命令只做小样本检查。第三条命令遍历本地已同步的全部 test 行。默认同步取上游 train 前 8,000 行、test 前 2,000 行，评测跳过 train。若曾指定其他上限或 `--full`，请核对报告中的 `dataset.available_samples` 和 `dataset.upstream_test_samples`。要固定本地前 2,000 行可加 `--limit 2000`，不足时仅评测已有行。切换数据规模后重新建立基线。
 
-官方提示词与笔记提示词应保存为不同实验，变化后的提示词哈希会使 `--compare-to` 拒绝直接比较旧报告，这是预期行为。当前序列评分会忽略缩进空白，却计入标题、列表及 LaTeX 标记的差异；它不能作为笔记结构验收或纯正文识别指标。换提示词后的分数升降不证明结构改善，结构质量需用人工核验的层级标注和渲染结果另行检查。
+### 4.2 比较模型与选择数据
+
+```bash
+uv run --no-sync ocrmd benchmark --model experiments/merged --device cuda --compare-to .ocrmd/benchmarks/casia-base/report.json
+uv run --no-sync ocrmd benchmark --baseline --dataset casia --limit 200 --seed 20261211
+uv run --no-sync ocrmd benchmark --baseline --dataset testset/labels.tsv
+uv run --no-sync ocrmd benchmark --baseline --dataset testset/samples.jsonl
+uv run --no-sync ocrmd benchmark --baseline --task "笔记转 Markdown" --dataset omnidocbench
+```
 
 | 参数 | 行为 |
 | --- | --- |
-| `--baseline` | 选择资源锁中的原始 OvisOCR3；与 `--model` 二选一 |
-| `--model DIR` | 完整本地模型或 checkpoint，不直接加载 adapter |
-| `--dataset PATH` | OmniDocBench 目录或参考 Markdown JSONL；省略时读取 `omnidocbench` 资源 |
-| `--task NAME` | 默认 `笔记转 Markdown`；可选择 `文档转 Markdown` 使用已同步基座的官方提示词 |
-| `--prompt FILE` | 覆盖所选任务的 Markdown 提示词；默认使用项目 `notes-to-markdown-v1` |
-| `--limit N` | 按图片相对路径排序后取前 N 页，不随机抽样 |
-| `--compare-to FILE` | 已完成的报告；样本/内容哈希、提示词、评分协议和生成参数必须一致 |
-| `-o/--output DIR` | 新目录；默认自动创建于 `<workspace>/benchmarks/`，拒绝覆盖 |
-| `--workspace`、`--device`、`--max-new-tokens`、`--min-pixels`、`--max-pixels` | 含义及默认值与 `infer` 相同 |
+| `--baseline` 或 `--model DIR` | 必选其一。原始 OvisOCR3 或完整本地模型，adapter 需先合并 |
+| `--dataset NAME或PATH` | 内置资源名 `casia` 或 `omnidocbench`，也可传同步目录、行图 TSV 或自有 JSONL 文件 |
+| `--task NAME` | 默认 `文字识别`，默认数据为 CASIA。显式选择 `笔记转 Markdown` 或 `文档转 Markdown` 时默认使用 OmniDocBench |
+| `--prompt FILE` | 覆盖任务提示词。自有模型、数据路径与提示词可脱离锁文件使用 |
+| `--limit N` | 按图片名排序取前 N 个样本，省略时处理全部 |
+| `--seed N` | 与 `--limit` 合用，从排序后的本地样本无放回抽样，再按图片名排序。样本池变化时同种子可能选中不同样本 |
+| `--max-new-tokens N` | 文字识别默认 512，Markdown 默认 4096 |
+| `--compare-to FILE` | 已完成、相同协议的 report.json，差值均为本次减参考 |
+| `-o/--output DIR` | 新目录，默认自动创建于 `<workspace>/benchmarks/`，拒绝覆盖 |
+| `--workspace`、`--device`、`--min-pixels`、`--max-pixels` | 与 `infer` 相同 |
 
-JSONL 每行指定图片和人工核验的参考 Markdown，路径相对于清单目录且必须位于其内：
+行图 TSV 使用 `sync` 的四列表头 `split`、`index`、`image`、`text`，测试图片路径形如 `images/test/000123.png`。自有 JSONL 每行提供图片与参考文件，路径相对清单目录且必须位于其内。纯文本任务示例如下，Markdown 任务使用对应的 Markdown 参考文件。
 
 ```json
-{"image": "images/page-001.jpg", "reference": "references/page-001.md"}
+{"image": "images/line-001.jpg", "reference": "references/line-001.txt"}
 ```
 
-CASIA 导出的 TSV 不能直接作为 benchmark 输入。采用自有完整模型、自有 JSONL 和 `--prompt` 时可独立于默认资源运行。
+### 4.3 结果与错误复核
 
-结果包含 `report.json`、固定提示词、逐页推理结果和参考文本。失败页按空预测计分，截断页按已生成内容计分，不剔除分母；中断保留已完成条目，但不生成最终汇总，也不支持断点续跑。评分公式、协议与比较边界见[批量评测说明](implementation-guide.md#155-批量评测与基线)。
+- `report.json` 包含模型身份、样本清单、协议指纹、逐样本状态和汇总。主指标为 `sequence_cer`，同时统计整行匹配率、替换、删除、插入和完整完成率。比较时查看逐行 `edits_delta` 及汇总 `improved`、`regressed`。
+- `errors.jsonl` 保存转录有差异或执行未完整结束的样本，含原始参考、预测、错误计数和推理目录。没有差异或失败时文件为空。
+- `prompt.txt` 保存实际指令，`samples/` 和 `references/` 保存逐样本结果及参考。失败按空预测、截断按已有输出计分，均保留在分母中。中断时保留已完成条目，无最终汇总，暂不支持断点续跑。
+
+评分仅移除 Unicode 空白，保留大小写和标点。Markdown 序列距离还包括结构标记差异。详细定义见[批量评测说明](implementation-guide.md#155-批量评测与基线)。
 
 ## 5. 退出码与常见处理
 
 | 退出码 | 含义 |
 | --- | --- |
-| 0 | 同步成功或交互取消；推理完整完成；评测全部页完整完成 |
+| 0 | 同步成功或交互取消；推理完整完成；评测全部样本完整完成 |
 | 1 | 配置、资源或运行错误 |
 | 2 | 命令行解析错误，或 benchmark 的模型选择不满足二选一 |
 | 3 | 推理部分完成，或评测中存在失败/部分结果 |

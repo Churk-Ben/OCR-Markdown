@@ -12,7 +12,7 @@ TASKS = {
     "图表解析": "chart_parsing",
     "信息提取": "kie_open",
 }
-DEFAULT_TASK = "笔记转 Markdown"
+DEFAULT_TASK = "文字识别"
 MARKDOWN_TASKS = ("笔记转 Markdown", "文档转 Markdown")
 
 
@@ -25,3 +25,8 @@ def project_prompt_path(task: str) -> Path | None:
     if package.parent.name == "src" and source.is_file():
         return source
     return package / "prompts" / "notes-to-markdown-v1.txt"
+
+
+def output_extension(task: str) -> str:
+    """推理产物和评测参考文件使用相同的任务扩展名。"""
+    return "md" if task in MARKDOWN_TASKS else "txt"

@@ -17,7 +17,7 @@ def options(tmp_path):
     model = tmp_path / "model"
     (model / "prompts").mkdir(parents=True)
     (model / "config.json").write_text('{"model_type": "qwen3_5"}')
-    (model / "prompts/document_markdown.txt").write_text("transcribe")
+    (model / "prompts/plain_ocr.txt").write_text("transcribe")
     (model / "chat_template.jinja").write_text("template")
     image = Image.new("RGB", (100, 200), "red")
     image.paste("blue", (0, 100, 100, 200))
@@ -46,6 +46,7 @@ def test_persist_oriented_image_crops_and_status(options, monkeypatch, text, rea
         return text, {"finish_reason": reason, "timings_seconds": {"generate": 0.01}}
 
     monkeypatch.setattr(transformers_backend, "generate", generate)
+    options = replace(options, task="笔记转 Markdown")
     result = infer(options)
     metadata = json.loads((result.output / "metadata.json").read_text())
     assert result.status == metadata["status"] == status
@@ -78,7 +79,7 @@ def test_generation_failure_and_interrupt_preserve_metadata(options, monkeypatch
     assert metadata["status"] == ("interrupted" if expected is KeyboardInterrupt else "failed")
     assert metadata["error"]["type"] == type(error).__name__
     assert (options.output / "input.png").is_file()
-    assert not (options.output / "output.md").exists()
+    assert not (options.output / "output.txt").exists()
 
 
 @pytest.mark.parametrize("answer_ids, reason", [([7, 99], "eos"), ([7, 8], "length")])

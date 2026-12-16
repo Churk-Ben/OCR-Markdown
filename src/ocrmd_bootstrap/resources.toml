@@ -27,7 +27,7 @@ kind = "dataset"
 strategy = "snapshot"
 source = "opendatalab/OmniDocBench"
 revision = "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec"
-description = "完整官方评测集；benchmark 默认选其中中文笔记"
+description = "完整官方评测集；Markdown 任务选其中中文笔记"
 size_hint = "约 1.44 GiB，1,662 个文件"
 
 [[resources]]
@@ -37,7 +37,7 @@ kind = "dataset"
 strategy = "parquet_lines"
 source = "Teklia/CASIA-HWDB2-line"
 revision = "2974a15ceab0657047a28d2a71b76bd7544d4663"
-description = "辅助中文手写行识别数据，不提供整页 Markdown 结构监督；限非商业科研"
+description = "中文手写行识别数据，benchmark 默认选 test 行；限非商业科研"
 size_hint = "默认导出 8,000 训练行 + 2,000 测试行；传输量由 parquet 行组决定，完整集更大"
 splits = { train = "data/train.parquet", test = "data/test.parquet" }
 limits = { train = 8000, test = 2000 }

@@ -2,6 +2,14 @@
 
 ## 2026-12-16
 
+### 将推理与基线切换为手写文字识别
+
+- `infer`、`benchmark --baseline` 和 `benchmark --model` 默认选择文字识别，批量评测默认读取 CASIA test，沿用基座 plain_ocr、512 token 上限和原像素预算。显式 Markdown 任务保留独立数据与输出格式。同步更新命令行手册、实施指导和资源描述。
+- 评测保存原始纯文本、测试清单、聊天模板哈希、分项错误与 `errors.jsonl`，支持 `--limit` 配合 `--seed` 抽样、按协议逐行比较及汇总改善和退化数。
+- 本机 CPU float32 运行 `uv run --no-sync ocrmd benchmark --baseline --limit 20 --seed 20261211`，默认 auto 选中 CPU。OvisOCR3 版本 `5b252386ba615bd464a5a26597560eaba87dae5c`，CASIA 版本 `2974a15ceab0657047a28d2a71b76bd7544d4663`。20 行全部正常结束，553 个参考字符，替换 2、删除 1、插入 0，CER 0.5425%，整行匹配 17/20。样本仅用于流程验证。
+- 用 `--model` 指向相同权重，显式指定 `--dataset casia` 和 `--compare-to` 复跑同 20 行。逐行结果一致，汇总差值为零。核对两份报告的输入和参考哈希、提示词和聊天模板、原始输出、逐行评分与错误清单。结果位于 `.ocrmd/benchmarks/20261216-casia-cpu-20` 和同名 `-control` 目录。默认 `infer` 实测 test/000000 正常结束，原始与最终文本相同。
+- 既有测试调整后 43 项通过，Ruff、格式、Git 空白、文档相对链接与离线 wheel 构建通过。未在 CPU 上运行全部 2,000 行，GPU 基线、上游完整 test、真实微调及泛化效果待验证。未改动 README 或 AGENTS。
+
 ### 接入 CASIA 测试行与字符错误分类
 
 - 评测包直接读取行图目录或 TSV，只接受 test 行作为样本，核对路径、索引及元数据计数。支持确定性无放回抽样和纯文本参考清单，分解替换、删除、插入。

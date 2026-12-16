@@ -1,4 +1,4 @@
-"""复用单页推理链路，逐页保存结果并原子更新评测报告。"""
+"""复用单页推理链路，逐样本保存结果并原子更新评测报告。"""
 
 import hashlib
 import json
@@ -9,11 +9,12 @@ from pathlib import Path
 from ocrmd_evaluation.dataset import EvaluationError, load_samples
 from ocrmd_evaluation.metrics import normalize, score
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, ModelSpec, infer
-from ocrmd_inference.tasks import MARKDOWN_TASKS, project_prompt_path
+from ocrmd_inference.tasks import MARKDOWN_TASKS, output_extension, project_prompt_path
 from ocrmd_inference.transformers_backend import TransformersGenerator
 from ocrmd_utils import get_logger, write_json_atomic
 
 logger = get_logger("evaluation")
+BENCHMARK_TASKS = ("文字识别", *MARKDOWN_TASKS)
 
 
 @dataclass(frozen=True)
@@ -26,12 +27,13 @@ class BenchmarkOptions:
     prompt_path: Path | None = None
     baseline: bool = False
     device: str = "auto"
-    max_new_tokens: int = 4096
+    max_new_tokens: int | None = None
     min_pixels: int = 448 * 448
     max_pixels: int = 2880 * 2880
     limit: int | None = None
     compare_to: Path | None = None
     task: str = DEFAULT_TASK
+    seed: int | None = None
 
 
 def _save(output: Path, report: dict) -> None:
@@ -40,13 +42,18 @@ def _save(output: Path, report: dict) -> None:
 
 def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
     """评测全部选中样本；失败计为空预测，不通过丢弃失败页抬高分数。"""
-    if options.max_new_tokens < 1 or options.min_pixels < 1024 or options.max_pixels < options.min_pixels:
+    if options.task not in BENCHMARK_TASKS:
+        raise EvaluationError("评测仅支持文字识别和 Markdown 任务")
+    plain_text = options.task == "文字识别"
+    extension = output_extension(options.task)
+    max_new_tokens = options.max_new_tokens
+    if max_new_tokens is None:
+        max_new_tokens = 512 if plain_text else 4096
+    if max_new_tokens < 1 or options.min_pixels < 1024 or options.max_pixels < options.min_pixels:
         raise EvaluationError("生成预算无效")
     if options.device not in {"auto", "cpu", "cuda", "mps"}:
         raise EvaluationError("设备无效")
-    if options.task not in MARKDOWN_TASKS:
-        raise EvaluationError("评测仅支持 Markdown 任务")
-    samples, dataset = load_samples(options.dataset, options.limit)
+    samples, dataset = load_samples(options.dataset, options.limit, seed=options.seed, plain_text=plain_text)
     prompt_path = (
         options.prompt_path
         or project_prompt_path(options.task)
@@ -75,7 +82,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "task": TASKS[options.task],
         "normalization": "remove-unicode-whitespace-only",
-        "max_new_tokens": options.max_new_tokens,
+        "max_new_tokens": max_new_tokens,
         "min_pixels": options.min_pixels,
         "max_pixels": options.max_pixels,
         "requested_device": options.device,
@@ -83,12 +90,19 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "enable_thinking": False,
         "failure_policy": "empty-prediction; partial-output-is-scored; unprocessed-is-not-scored",
     }
+    if plain_text:
+        template = options.model.directory / "chat_template.jinja"
+        protocol["chat_template_sha256"] = (
+            hashlib.sha256(template.read_bytes()).hexdigest() if template.is_file() else None
+        )
     fingerprint = hashlib.sha256(json.dumps(protocol, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     comparison = None
     if options.compare_to:
         comparison = json.loads(options.compare_to.read_text(encoding="utf-8"))
         if comparison.get("status") != "complete" or comparison.get("protocol_sha256") != fingerprint:
             raise EvaluationError("对比报告未完成或样本、提示词、生成设置、评分协议不一致，拒绝直接比较")
+        if [row["name"] for row in comparison["results"]] != [sample.name for sample in samples]:
+            raise EvaluationError("参考报告的逐样本记录与本次评测不一致")
     output = options.output.expanduser().resolve()
     try:
         output.mkdir(parents=True, exist_ok=False)
@@ -113,6 +127,8 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
     }
     _save(output, report)
     generator = generator or TransformersGenerator()
+    errors = output / "errors.jsonl"
+    errors.touch()
     try:
         for index, sample in enumerate(samples):
             logger.info("[%s/%s] %s", index + 1, len(samples), sample.name)
@@ -126,7 +142,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
                         run_output,
                         options.model,
                         device=options.device,
-                        max_new_tokens=options.max_new_tokens,
+                        max_new_tokens=max_new_tokens,
                         min_pixels=options.min_pixels,
                         max_pixels=options.max_pixels,
                         prompt_path=output / "prompt.txt",
@@ -135,23 +151,34 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
                     generator=generator,
                 )
                 row.update(status=result.status, finish_reason=result.finish_reason)
-                prediction = (run_output / "output.md").read_text(encoding="utf-8")
+                prediction = (run_output / f"output.{extension}").read_text(encoding="utf-8")
             except (InferenceError, OSError) as exc:
                 row.update(status="failed", finish_reason="error", error=str(exc))
             row.update(score(sample.reference, prediction))
+            if comparison:
+                row["edits_delta"] = row["edits"] - comparison["results"][index]["edits"]
             report["results"].append(row)
-            reference_path = output / "references" / f"{index:05d}.md"
+            reference_path = output / "references" / f"{index:05d}.{extension}"
             reference_path.parent.mkdir(exist_ok=True)
             reference_path.write_text(sample.reference, encoding="utf-8")
+            if not row["exact_match"] or row["status"] != "complete":
+                error = {**row, "reference": sample.reference, "prediction": prediction}
+                with errors.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(error, ensure_ascii=False) + "\n")
             _save(output, report)
         rows = report["results"]
         count = len(rows)
+        totals = {
+            key: sum(row[key] for row in rows)
+            for key in ("edits", "reference_chars", "substitutions", "deletions", "insertions")
+        }
         report["summary"] = {
+            **totals,
             "samples": count,
             "complete": sum(row["status"] == "complete" for row in rows),
             "partial": sum(row["status"] == "partial" for row in rows),
             "failed": sum(row["status"] == "failed" for row in rows),
-            "sequence_cer": sum(row["edits"] for row in rows) / sum(row["reference_chars"] for row in rows),
+            "sequence_cer": totals["edits"] / totals["reference_chars"],
             "mean_normalized_edit_distance": sum(row["normalized_edit_distance"] for row in rows) / count,
             "exact_match_rate": sum(row["exact_match"] for row in rows) / count,
         }
@@ -159,6 +186,10 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         if comparison:
             report["comparison"] = {
                 "report": str(options.compare_to.resolve()),
+                "improved": sum(row["edits_delta"] < 0 for row in rows),
+                "regressed": sum(row["edits_delta"] > 0 for row in rows),
+                "exact_match_rate_delta": report["summary"]["exact_match_rate"]
+                - comparison["summary"]["exact_match_rate"],
                 "sequence_cer_delta": report["summary"]["sequence_cer"] - comparison["summary"]["sequence_cer"],
                 "mean_normalized_edit_distance_delta": report["summary"]["mean_normalized_edit_distance"]
                 - comparison["summary"]["mean_normalized_edit_distance"],

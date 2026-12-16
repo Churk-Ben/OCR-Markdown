@@ -44,6 +44,8 @@ def test_failed_pages_count_and_comparison_requires_identical_protocol(benchmark
     summary = report["summary"]
     assert (summary["samples"], summary["complete"], summary["partial"], summary["failed"]) == (3, 1, 1, 1)
     assert summary["sequence_cer"] == summary["mean_normalized_edit_distance"] == 0.5
+    assert (summary["substitutions"], summary["deletions"], summary["insertions"]) == (0, 6, 0)
+    assert len((benchmark_options.output / "errors.jsonl").read_text().splitlines()) == 2
     assert summary["completion_rate"] == pytest.approx(1 / 3)
     compared = replace(
         benchmark_options,
@@ -103,49 +105,50 @@ def test_omnidocbench_filter_order_and_ignore(tmp_path):
 
 
 def test_sequence_metrics_preserve_insertions_and_markup():
-    assert score("甲 乙\n丙", "甲乙丁")["edits"] == 1
+    assert score("甲 乙\n丙", "甲乙丁")["substitutions"] == 1
+    assert score("甲", "甲乙丙")["insertions"] == 2
     assert score("甲", "甲乙丙")["sequence_cer"] == 2
     assert score("甲", "")["normalized_edit_distance"] == 1
     assert score("标题", "# 标题")["exact_match"] is False
 
 
-@pytest.mark.parametrize("reverse_order", [False, True])
-def test_benchmark_selects_omnidocbench_from_manifest(benchmark_options, monkeypatch, reverse_order):
+@pytest.mark.parametrize("markdown", [False, True])
+def test_benchmark_selects_dataset_and_output_by_task(benchmark_options, monkeypatch, markdown):
     from ocrmd.cli import main
     from ocrmd.commands import benchmark
+    from ocrmd_evaluation import benchmark as evaluation
 
     workspace = benchmark_options.output.parent
     omni = {"kind": "dataset", "platform": "hf", "status": "ready", "local_path": benchmark_options.dataset.name}
     casia = {"kind": "dataset", "platform": "hf", "status": "ready", "local_path": "casia-lines"}
+    root = workspace / casia["local_path"]
+    (root / "images/test").mkdir(parents=True)
+    (root / "images/test/000000.png").write_bytes((workspace / "0.png").read_bytes())
+    (root / "labels.tsv").write_text(
+        "split\tindex\timage\ttext\ntrain\t0\timages/train/000000.png\tother\ntest\t0\timages/test/000000.png\tabcd\n"
+    )
     records = [("omnidocbench", omni), ("casia", casia)]
-    if reverse_order:
+    if markdown:
         records.reverse()
     (workspace / "lock.json").write_text(json.dumps({"schema_version": 4, "resources": dict(records)}))
     monkeypatch.setattr(benchmark, "select_model", lambda *args, **kwargs: benchmark_options.model)
+    prompts = benchmark_options.model.directory / "prompts"
+    prompts.mkdir()
+    (prompts / "plain_ocr.txt").write_text("transcribe")
 
-    def fake_evaluate(options):
-        assert options.dataset == benchmark_options.dataset
-        return {
-            "summary": {
-                "sequence_cer": 0,
-                "mean_normalized_edit_distance": 0,
-                "completion_rate": 1,
-                "complete": 1,
-                "samples": 1,
-            }
-        }
+    def generator(*args):
+        return "abcd", {"finish_reason": "eos", "timings_seconds": {}}
 
-    monkeypatch.setattr(benchmark, "evaluate", fake_evaluate)
-    assert (
-        main(
-            [
-                "benchmark",
-                "--baseline",
-                "--workspace",
-                str(workspace),
-                "--prompt",
-                str(benchmark_options.prompt_path),
-            ]
-        )
-        == 0
-    )
+    monkeypatch.setattr(evaluation, "TransformersGenerator", lambda: generator)
+    args = ["benchmark", "--baseline", "--workspace", str(workspace), "-o", str(benchmark_options.output)]
+    if markdown:
+        args.extend(["--task", "笔记转 Markdown"])
+    assert main(args) == 0
+    report = json.loads((benchmark_options.output / "report.json").read_text())
+    assert report["summary"]["samples"] == (3 if markdown else 1)
+    assert report["summary"]["edits"] == 0
+    assert report["protocol"]["task"] == ("notes-to-markdown-v1" if markdown else "plain_ocr")
+    assert report["protocol"]["max_new_tokens"] == (4096 if markdown else 512)
+    ext = "md" if markdown else "txt"
+    assert (benchmark_options.output / f"references/00000.{ext}").is_file()
+    assert (benchmark_options.output / f"samples/00000/output.{ext}").is_file()
