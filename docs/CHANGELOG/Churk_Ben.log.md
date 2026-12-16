@@ -2,6 +2,11 @@
 
 ## 2026-12-16
 
+### 实现随机初始化的手写行双头网络
+
+- 新增同一分发包中的 `ocrmd_models`，用 PyTorch 实现残差卷积、Transformer 编解码和 CTC 辅助头。用 `build_tokenizer` 从训练文本创建 Hugging Face 字符表，由 `HybridOCR` 联合训练和解码，`save_checkpoint` 与 `load_checkpoint` 读写 safetensors 模型和字符表。
+- CPU 检查通过，覆盖重复字符对齐、字符往返、变长补白、因果遮罩、两项损失和梯度。离线构建 wheel 并核对包内容。尚未在此项检查中评估实际识别效果。
+
 ### 验证 RTX 5070 上的手写行 LoRA 试跑与合并导出
 
 - 核对本机 `.ocrmd/training/smoke` 的训练记录。使用 `configs/casia-lora.toml`、CUDA BF16、32 条训练行和 8 条验证行，4 次更新的损失与梯度范数均有限且梯度非零。可训练参数 4,030,464，训练阶段峰值已分配显存约 5.52 GiB。仅验证一次，选中 checkpoint-4。

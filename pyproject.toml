@@ -20,6 +20,8 @@ training = [
     "peft==0.22.0",
 ]
 inference = [
+    "safetensors>=0.4,<1",
+    "tokenizers>=0.22,<0.23",
     "torch==2.11.0",
     "torchvision==0.26.0",
     "transformers==5.10.1",
@@ -45,6 +47,7 @@ torchvision = { index = "pytorch-cu130", marker = "sys_platform == 'win32' and (
 module-name = [
     "ocrmd",
     "ocrmd_inference",
+    "ocrmd_models",
     "ocrmd_bootstrap",
     "ocrmd_data",
     "ocrmd_training",
