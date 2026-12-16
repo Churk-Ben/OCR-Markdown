@@ -34,6 +34,7 @@ class BenchmarkOptions:
     compare_to: Path | None = None
     task: str = DEFAULT_TASK
     seed: int | None = None
+    validation: Path | None = None
 
 
 def _save(output: Path, report: dict) -> None:
@@ -53,7 +54,9 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         raise EvaluationError("生成预算无效")
     if options.device not in {"auto", "cpu", "cuda", "mps"}:
         raise EvaluationError("设备无效")
-    samples, dataset = load_samples(options.dataset, options.limit, seed=options.seed, plain_text=plain_text)
+    samples, dataset = load_samples(
+        options.dataset, options.limit, seed=options.seed, plain_text=plain_text, validation=options.validation
+    )
     prompt_path = (
         options.prompt_path
         or project_prompt_path(options.task)
@@ -90,6 +93,8 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "enable_thinking": False,
         "failure_policy": "empty-prediction; partial-output-is-scored; unprocessed-is-not-scored",
     }
+    if options.validation is not None:
+        protocol["manifest_sha256"] = dataset["manifest_sha256"]
     if plain_text:
         template = options.model.directory / "chat_template.jinja"
         protocol["chat_template_sha256"] = (

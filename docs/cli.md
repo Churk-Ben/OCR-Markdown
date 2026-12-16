@@ -13,6 +13,7 @@ uv run --no-sync ocrmd --help
 uv run --no-sync ocrmd --version
 uv run --no-sync ocrmd sync --help
 uv run --no-sync ocrmd migrate --help
+uv run --no-sync ocrmd prepare --help
 uv run --no-sync ocrmd infer --help
 uv run --no-sync ocrmd benchmark --help
 ```
@@ -140,6 +141,37 @@ allow_patterns = ["images/**", "labels.jsonl"]
 
 成功或用户在交互中取消返回 0，资源/配置错误返回 1，参数解析错误返回 2，键盘中断返回 130。
 
+### 2.3 prepare：准备手写行训练集和验证集
+
+`prepare` 在 CPU 上读取本地 CASIA，按文本重合分组。仅从 train 划出验证行，test 保持原样。命令不会下载模型、训练或修改同步目录。
+
+```bash
+uv run --no-sync ocrmd sync --resources casia
+uv run --no-sync ocrmd prepare
+uv run --no-sync ocrmd prepare --seed 42 --validation-ratio 0.1 -o .ocrmd/prepared/casia-repeat
+```
+
+| 参数 | 行为 |
+| --- | --- |
+| `--workspace DIR` | 默认 `.ocrmd`，从锁文件读取已就绪的 casia 资源 |
+| `--dataset DIR` | 显式指定含 labels.tsv 和 images 的同步目录，可脱离锁文件使用 |
+| `--seed N` | 划分种子，默认 42。数据与参数固定时不依赖 TSV 行顺序 |
+| `--validation-ratio R` | 目标比例，默认 0.1，须大于 0 且小于 1。按完整组分配，实际数量以报告为准 |
+| `-o/--output DIR` | 默认 `<workspace>/prepared/casia`，须为数据源外的新目录。复用已有划分时直接传给评测 |
+
+输出目录包含 `train.jsonl`、`validation.jsonl` 和 `audit.json`。清单记录用途、相对同步目录的图片路径、原始文本及 RGB 指纹。审计报告记录版本、分组参数、数量、清单 SHA-256 和各集合间的重合行数。短行只检查整行相等。方法与局限见[实施指导](implementation-guide.md#73-数据划分与增强)。
+
+另一台机器可用相同版本、同步行数和参数重新生成清单，对照 `audit.json` 的 `manifests`。也可在已同步相同数据的机器上直接复用整个输出目录。清单不含图片，属于本地实验产物，不提交 Git。
+
+验证集用于选模型。模型就绪后可用以下命令先检查小样本，再运行验证集评测。
+
+```bash
+uv run --no-sync ocrmd benchmark --baseline --validation .ocrmd/prepared/casia --limit 5 --seed 42 --device cpu
+uv run --no-sync ocrmd benchmark --baseline --validation .ocrmd/prepared/casia --device cuda -o .ocrmd/benchmarks/val-base
+```
+
+`--validation` 接收含审计报告的目录。不要把训练清单或验证清单当作 `--dataset` 的自有参考 JSONL。使用自定义数据源时，评测也需通过 `--dataset` 指定对应的 CASIA 同步目录。评测的 `--seed` 仅控制当前分区内的抽样，不重新划分。
+
 ## 3. infer：单张图片推理
 
 ```bash
@@ -204,6 +236,7 @@ uv run --no-sync ocrmd benchmark --baseline --task "笔记转 Markdown" --datase
 | --- | --- |
 | `--baseline` 或 `--model DIR` | 必选其一。原始 OvisOCR3 或完整本地模型，adapter 需先合并 |
 | `--dataset NAME或PATH` | 内置资源名 `casia` 或 `omnidocbench`，也可传同步目录、行图 TSV 或自有 JSONL 文件 |
+| `--validation DIR` | 使用 prepare 输出的验证集，省略时 CASIA 读取 test。两者报告不能直接比较 |
 | `--task NAME` | 默认 `文字识别`，默认数据为 CASIA。显式选择 `笔记转 Markdown` 或 `文档转 Markdown` 时默认使用 OmniDocBench |
 | `--prompt FILE` | 覆盖任务提示词。自有模型、数据路径与提示词可脱离锁文件使用 |
 | `--limit N` | 按图片名排序取前 N 个样本，省略时处理全部 |
@@ -231,7 +264,7 @@ uv run --no-sync ocrmd benchmark --baseline --task "笔记转 Markdown" --datase
 
 | 退出码 | 含义 |
 | --- | --- |
-| 0 | 同步成功或交互取消；推理完整完成；评测全部样本完整完成 |
+| 0 | 同步成功或交互取消、数据准备成功、推理完整完成；评测全部样本完整完成 |
 | 1 | 配置、资源或运行错误 |
 | 2 | 命令行解析错误，或 benchmark 的模型选择不满足二选一 |
 | 3 | 推理部分完成，或评测中存在失败/部分结果 |

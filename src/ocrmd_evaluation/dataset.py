@@ -5,7 +5,7 @@ import random
 from dataclasses import dataclass
 from pathlib import Path
 
-from ocrmd_data import DataError, read_casia
+from ocrmd_data import DataError, load_prepared, read_casia
 from ocrmd_utils import resolve_within
 
 
@@ -49,7 +49,12 @@ def _casia_test(annotation: Path) -> tuple[list[Sample], dict]:
 
 
 def load_samples(
-    source: Path, limit: int | None = None, *, seed: int | None = None, plain_text: bool | None = None
+    source: Path,
+    limit: int | None = None,
+    *,
+    seed: int | None = None,
+    plain_text: bool | None = None,
+    validation: Path | None = None,
 ) -> tuple[list[Sample], dict]:
     """按图片名排序，指定种子时无放回抽样并恢复原顺序。"""
     source = source.expanduser().resolve()
@@ -60,7 +65,22 @@ def load_samples(
     samples = []
     if source.is_dir() and (source / "labels.tsv").is_file():
         source = _local_file(source, "labels.tsv")
-    if source.suffix == ".tsv":
+    if validation is not None:
+        if plain_text is False or source.name != "labels.tsv":
+            raise EvaluationError("验证清单仅适用于 CASIA 文字识别")
+        try:
+            lines, digest = load_prepared(source.parent, validation, "validation")
+        except DataError as exc:
+            raise EvaluationError(str(exc)) from exc
+        annotation = validation.expanduser().resolve() / "validation.jsonl"
+        samples = [Sample(line.name, source.parent / line.name, line.text) for line in lines]
+        protocol = {
+            "format": "casia-line-validation-v1",
+            "split": "validation",
+            "source_split": "train",
+            "manifest_sha256": digest,
+        }
+    elif source.suffix == ".tsv":
         if plain_text is False:
             raise EvaluationError("CASIA 测试行仅适用文字识别任务")
         annotation = source

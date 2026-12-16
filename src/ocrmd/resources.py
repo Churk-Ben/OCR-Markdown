@@ -3,9 +3,17 @@
 import hashlib
 from pathlib import Path
 
-from ocrmd_bootstrap import DEFAULT_MODEL, check_model_files, load_manifest, resource_record
+from ocrmd_bootstrap import DEFAULT_MODEL, InitError, check_model_files, dataset_record, load_manifest, resource_record
 from ocrmd_inference import InferenceError, ModelSpec
 from ocrmd_utils import resolve_within
+
+
+def dataset_from_workspace(workspace: Path, name: str) -> Path:
+    """按锁记录选择已就绪的数据目录，禁止路径越出工作区。"""
+    record = dataset_record(load_manifest(workspace), name)
+    if record.get("status") != "ready":
+        raise InitError(f"数据集尚未就绪，请执行 ocrmd sync --resources {name} 或指定 --dataset")
+    return resolve_within(workspace, record["local_path"])
 
 
 def model_from_workspace(workspace: Path, *, baseline: bool = False) -> ModelSpec:

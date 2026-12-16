@@ -6,12 +6,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from ocrmd.command import Argument, Command, positive_int
-from ocrmd.resources import model_from_workspace, select_model
-from ocrmd_bootstrap import InitError, dataset_record, load_manifest
+from ocrmd.resources import dataset_from_workspace, model_from_workspace, select_model
+from ocrmd_bootstrap import InitError
 from ocrmd_evaluation import BENCHMARK_TASKS, BenchmarkOptions, EvaluationError, evaluate
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError
 from ocrmd_inference.tasks import project_prompt_path
-from ocrmd_utils import get_logger, resolve_within
+from ocrmd_utils import get_logger
 
 logger = get_logger("cli.benchmark")
 
@@ -27,10 +27,7 @@ def run(args: argparse.Namespace) -> int:
         model = select_model(workspace, args.model, baseline=args.baseline, fallback_prompts=False)
         dataset = args.dataset or ("casia" if args.task == "文字识别" else "omnidocbench")
         if dataset in {"casia", "omnidocbench"}:
-            record = dataset_record(load_manifest(workspace), dataset)
-            if record.get("status") != "ready":
-                raise EvaluationError(f"数据集尚未就绪，请执行 ocrmd sync --resources {dataset} 或指定 --dataset")
-            dataset = resolve_within(workspace, record["local_path"])
+            dataset = dataset_from_workspace(workspace, dataset)
         else:
             dataset = Path(dataset)
         prompt = args.prompt
@@ -51,6 +48,7 @@ def run(args: argparse.Namespace) -> int:
                 max_pixels=args.max_pixels,
                 limit=args.limit,
                 seed=args.seed,
+                validation=args.validation,
                 compare_to=args.compare_to,
             )
         )
@@ -81,6 +79,7 @@ BENCHMARK_COMMAND = Command(
             ("--dataset",),
             {"help": "casia（文字识别默认）、omnidocbench（Markdown 默认）、数据目录、labels.tsv 或 JSONL"},
         ),
+        Argument(("--validation",), {"type": Path, "help": "使用 prepare 输出目录的验证集，替代 CASIA test"}),
         Argument(("--prompt",), {"type": Path, "help": "固定提示词文件；优先于所选任务提示词"}),
         Argument(
             ("--task",), {"choices": BENCHMARK_TASKS, "default": DEFAULT_TASK, "help": f"评测任务，默认{DEFAULT_TASK}"}
