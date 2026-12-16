@@ -2,6 +2,13 @@
 
 ## 2026-12-16
 
+### 实现 OvisOCR3 LoRA 训练、逐轮验证和最佳权重导出
+
+- `ocrmd_training.train(TrainOptions(...))` 与 `ocrmd train` 使用 prepared 目录的 train 与 validation 清单，不以 test 选模型。复用 Apache-2.0 下 allenai/olmocr 固定提交 `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` 的 LoRA 配置、逐轮采样、梯度累积与裁剪、调度和合并思路，代码文件注明来源。适配 Qwen3.5 混合注意力、按有效回答 token 归一化和本地完整导出。
+- 核对 7,200 条训练转录的文本 token 前缀及回答边界。CPU 首次试跑 5 行、批量 2、累积 2，更新分别包含 4 行和 1 行。验证成功后，基座的贪心生成配置因 temperature=0 未通过 Transformers 严格保存校验。导出时移除无效温度，保留贪心设置和结束 token。
+- CPU 复测 `ocrmd train --device cpu --batch-size 2 --limit 3 --accumulation-steps 2 --epochs 2 --max-steps 2 --validation-limit 2 -o .ocrmd/training/cpu-sft-02`。默认秩 16，可训练参数 4,030,464，两步梯度范数约 0.25384 和 0.02303。两轮验证均为 5 次编辑 / 67 字符，按同分取较早轮次选中 checkpoint-1。以 `benchmark --model` 重载 merged 对照两条相同验证行，输出逐字节相同。逐一核对 60 个投影矩阵满足最佳适配器合并公式，其余 413 个张量与转换为 float32 的基座相同。
+- 变长回答的稀疏投影损失和梯度与完整因果交叉熵对照通过。45 项测试、Ruff、格式、依赖及离线 wheel 构建检查通过。仅确认单机 CPU 小样本训练链路，未验证 CUDA 显存、正式训练、泛化提升或断点恢复。未执行测试集推理。
+
 ### 适配 OvisOCR3 手写行 SFT 批处理
 
 - 新增并列包 `ocrmd_training`，以 `training` 可选依赖组复用推理依赖和 PEFT 0.22.0。按 Apache-2.0 保留来源，参考固定提交的 [olmOCR QwenDataCollator](https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/train/train.py)，使用 OvisOCR3 processor 组织变长视觉 patch、网格和文本。训练与推理共用非思考前缀。
