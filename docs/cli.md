@@ -24,15 +24,19 @@ uv run --no-sync ocrmd benchmark --help
 
 运行阶段、错误及中断提示通过统一日志写入标准错误，并持久化到当前执行目录的 `logs/ocrmd-<UTC 时间>-<进程号>.log`。每个进程独立文件，同进程同目录重复初始化复用文件；UTF-8 日志包含时间、级别、来源和消息，不包含 Rich 进度条。资源列表、预览计划和最终结果摘要仍在标准输出，不将其或第三方原生下载输出复制到日志。帮助、版本、`--list` 及 `--dry-run` 不创建日志文件；日志目录不可写时返回错误，不执行命令。`logs/` 已加入 Git 忽略规则，历史日志不自动删除。重定向输出时不强制颜色或动态刷新。
 
+Windows x64 上，`inference` 和 `training` 都从 PyTorch 官方 CUDA 13.0 源安装 `torch` 和 `torchvision`。其他依赖和平台仍使用默认源。版本选择取决于平台，不检测显卡。只需 CPU 版时按下节安装。
+
+**更新训练环境时请保留 `--extra training`**。单独运行 `uv sync` 会移除推理和训练依赖，重新运行 `uv sync --locked --extra training` 即可恢复。只更新基础依赖并保留额外安装的包时使用 `uv sync --locked --inexact`。
+
 ### 1.1 CPU 环境
 
 ```bash
 uv sync --locked
-uv pip install --torch-backend cpu -e '.[inference]'
+uv pip install --no-sources --torch-backend cpu -e '.[inference]'
 uv run --no-sync ocrmd infer notes.jpg --device cpu
 ```
 
-这会选用 PyTorch CPU 分发，其他传递依赖由该次安装解析，并非完全复现锁文件的 PyPI 分发。已有 CPU/CUDA 专用环境后续使用 `--no-sync` 保留，不要为调用命令再次同步环境。同步和帮助不依赖推理 extra。
+`--no-sources` 忽略项目指定的 CUDA 源，`--torch-backend cpu` 选择 CPU 版。该安装方式单独解析传递依赖。后续用 `uv run --no-sync` 保留 CPU 环境，避免按项目锁文件切回默认版本。
 
 如需限制 CPU 线程数，先设置 `OMP_NUM_THREADS`（例如 PowerShell 中 `$env:OMP_NUM_THREADS = "4"`），再执行命令；这不是通用最优设置。
 
@@ -45,7 +49,7 @@ uv run --no-sync ocrmd infer notes.jpg --device cpu
 同步时显示当前资源序号和阶段：终端中的文件校验、行图校验及导出使用 Rich 进度条，展示真实计数、耗时和可估算的剩余时间；恢复导出从已完成行数开始，总量未知时不显示百分比。HF 下载保留库自带进度，Git 克隆和检出实时透传原生命令输出。重定向输出时，项目进度条关闭，保留阶段与周期日志。
 
 ```bash
-uv sync --locked
+uv sync --locked --inexact                               # 保留已安装的推理和训练依赖
 uv run --no-sync ocrmd sync                              # 交互选择，不默认下载全部
 uv run --no-sync ocrmd sync --list                       # 查看目录和锁记录，不联网
 uv run --no-sync ocrmd sync --resources ovisocr3 casia

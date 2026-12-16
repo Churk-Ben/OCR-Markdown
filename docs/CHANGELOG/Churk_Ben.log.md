@@ -1,5 +1,13 @@
 # Churk_Ben 的变更与验收记录
 
+## 2026-12-16
+
+### 固定 Windows x64 推理和训练环境的 CUDA 13.0 依赖
+
+- 为 Windows x64 的 `torch` 和 `torchvision` 指定 PyTorch 官方 cu130 源，兼容 `AMD64` 和 `x86_64` 两种架构标记。更新锁文件和命令行手册，说明训练环境同步、基础依赖更新及 CPU 安装方式。
+- 本机使用 uv 0.12.6、Python 3.12 和 RTX 5070 执行 `uv sync --extra training`，保留 torch 2.11.0+cu130 和 torchvision 0.26.0+cu130，安装 PEFT 0.22.0。再次预演锁定同步无变更。小型线性层在 CUDA 上使用 BF16 完成 LoRA 前向、反向和一次参数更新。锁文件、依赖一致性、Git 空白检查及 49 项测试通过。
+- 新环境预演确认推理和训练均选用 cu130，CPU 方案预演选用 CPU 版。按目标平台检查依赖树，Linux x64、macOS ARM64 和 Windows ARM64 沿用默认源。未在这些平台或全新环境实际安装，未运行 OvisOCR3 正式训练。
+
 ## 2026-12-11
 
 ### 运行 CASIA 手写行文字识别子集基线
