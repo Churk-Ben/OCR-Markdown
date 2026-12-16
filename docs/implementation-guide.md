@@ -1,6 +1,6 @@
 # OvisOCR3 中文手写文字识别后训练实施指导
 
-项目以降低中文手写文字的字符错误率为主线。复用 olmOCR 的训练与推理机制，适配 OvisOCR3，先建立手写行基线，再用 LoRA 做监督微调（SFT），最后验证未见内容和真实笔记上的识别效果。训练、导出及泛化收益均待验证。
+项目以降低中文手写文字的字符错误率为主线。复用 olmOCR 的训练与推理机制，适配 OvisOCR3，先建立手写行基线，再用 LoRA 做监督微调（SFT），最后验证未见内容和真实笔记上的识别效果。已有单设备 LoRA SFT、验证选模和完整导出入口。正式微调收益及跨作者泛化仍待评测。
 
 ## 1. 要求、建议与证据范围
 
@@ -22,8 +22,8 @@
 | --- | --- | --- |
 | olmOCR | 提交 `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` 的源码 | 文末链接固定到该提交，不能将结论自动外推到其他版本 |
 | OvisOCR3 | 官方模型卡、`config.json` 和任务提示词 | 链接指向可变的 `main`；实施时应固定模型 revision |
-| 本地项目 | 现有 `pyproject.toml`、资源同步与推理工具和 `AGENTS.md` | Python 要求为 `>=3.12`；下载、推理与开发依赖已锁定，训练依赖待确定 |
-| 兼容性与效果 | 静态源码审阅及本地 CPU、CUDA 推理记录 | 已验证本地模型加载和生成；训练梯度、正式吞吐和微调收益仍需验证，实测范围见作者变更记录 |
+| 本地项目 | 现有 `pyproject.toml`、资源同步与推理工具和 `AGENTS.md` | Python 要求为 `>=3.12`；下载、推理、训练与开发依赖已锁定 |
+| 兼容性与效果 | 静态源码审阅及本地 CPU、CUDA 推理记录 | 已验证本地模型加载和生成；GPU 训练、正式吞吐和微调收益仍需验证，实测范围见作者变更记录 |
 
 实施时记录上游 commit、模型 revision、依赖版本、数据版本、提示词版本和规范化规则版本。不能将模型配置中的版本字符串直接当成最低兼容版本承诺。
 
@@ -165,7 +165,7 @@ olmOCR 队列哈希主要基于路径。不同权重、提示词或图像配置�
 | 上游部分 | 判断 | 适配要求 |
 | --- | --- | --- |
 | YAML 配置与 `PipelineStep` | 框架可复用 | 增加模型和任务步骤，明确参数含义 |
-| `BaseMarkdownPDFDataset` | 入口需适配 | 支持图片与 Markdown，不强制单页 PDF |
+| `BaseMarkdownPDFDataset` | 入口需适配 | 支持手写行图和纯文本，不强制单页 PDF |
 | 模型加载分支 | 必须修改 | 根据配置识别 Qwen3.5 架构 |
 | 训练循环、梯度累积、裁剪、调度、日志 | 大部分可复用 | 检查设备、精度、样本计数及恢复行为 |
 | 标签构造与 loss masking | 思路可复用，实现需核对 | 正确标记回答边界、padding 与结束 token |
@@ -179,7 +179,7 @@ olmOCR 队列哈希主要基于路径。不同权重、提示词或图像配置�
 
 ### 5.1 模型加载与 LoRA
 
-当前 `train.py` 包含 Qwen2-VL、Qwen2.5-VL 和 Qwen3-VL 分支，以及 LoRA 接入，但按模型名称匹配选择加载类，未包含 OvisOCR3 的 Qwen3.5 架构。直接替换模型路径会落入未实现分支。[S5]
+上游 `train.py` 包含 Qwen2-VL、Qwen2.5-VL 和 Qwen3-VL 分支，以及 LoRA 接入，但按模型名称匹配选择加载类，未包含 OvisOCR3 的 Qwen3.5 架构。直接替换模型路径会落入未实现分支。[S5]
 
 OvisOCR3 配置指定 `Qwen3_5ForConditionalGeneration`，文本模型包含线性注意力和全注意力层。不能以“都是 Qwen”认定兼容。[S11]
 
@@ -206,6 +206,15 @@ OvisOCR3 配置指定 `Qwen3_5ForConditionalGeneration`，文本模型包含线�
 上游 `prepare_checkpoint.py` 会按架构映射下载指定 Qwen 基座的 tokenizer 等文件，不适合原样用于 OvisOCR3。导出应保存实际训练使用的 tokenizer、processor、聊天模板、配置及任务提示词，并记录基座 revision。[S8]
 
 LoRA 导出需区分 adapter 形式与合并权重形式，明确推理端实际加载的基座。保存后分别验证重新加载、样例生成和目标推理服务加载；仅存在权重文件不算导出成功。量化待未量化链路稳定后再评估，保留质量与资源占用对照。
+
+### 5.5 本项目单设备 SFT 实现
+
+[训练命令](cli.md#5-train手写行-lora-监督微调)调用 `ocrmd_training.train(TrainOptions(...))`。训练包依赖 `ocrmd_data`、`ocrmd_inference`、`ocrmd_evaluation` 和 `ocrmd_utils`，CLI 负责锁文件与路径选择。训练框架依赖通过 `training` 可选组安装。运行时无需克隆或导入 olmOCR。
+
+- [模型适配](../src/ocrmd_training/model.py) 改写上游 `prepare_lora_model` 和 `merge_lora_adapter_checkpoint` [S5][S8]。按语言模型层类型显式定位线性注意力的 `in_proj_qkv/out_proj` 和全注意力的 `q_proj/k_proj/v_proj/o_proj`。只训练 LoRA A/B，冻结基座、视觉编码器及连接层。
+- [批处理](../src/ocrmd_training/batch.py) 对接 OvisOCR3 processor。共用推理前缀，按样本核对回答后缀，保留 `image_grid_thw`、`pixel_values` 和 `mm_token_type_ids`。标签只保留原文与 `<|im_end|>`，其余位置为 -100。把标签左移一位后仅投影需要预测回答的序列位置。
+- [训练循环](../src/ocrmd_training/trainer.py) 复用上游逐轮种子、AdamW、梯度累积与裁剪、学习率调度 [S5]。先累计回答交叉熵之和，再按有效 token 总数归一化梯度。检测空监督、未接入的参数、非有限损失或异常梯度。
+- 验证直接使用内存中的适配模型和现有贪心生成、评测协议。每轮固定验证样本、提示词与生成预算，以 CER 选取适配器。在 CPU 上重新加载同一基座与入选适配器，安全合并并保留本地 tokenizer、图像配置、模板和任务提示词。贪心生成配置省略采样温度，保留结束符和填充标识。
 
 ## 6. 依赖与运行环境
 
@@ -423,7 +432,7 @@ uv build
 3. 将对象加入 `COMMANDS`；需要分组时将多个命令放入父命令的 `subcommands`。
 4. 在处理函数中转换业务配置并处理该模块的异常，顶层入口直接返回处理函数的退出码。
 
-当前注册 `sync`、`migrate`、`prepare`、`infer` 与 `benchmark`。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
+当前注册 `sync`、`migrate`、`prepare`、`train`、`infer` 与 `benchmark`。`build_parser(commands=...)` 与 `main(..., commands=...)` 支持传入命令集合，供组合入口使用。开发中保留一项组合行为测试，检查嵌套路由、共享参数、运行时默认值和退出码传递；普通参数声明不逐项增加覆盖测试。
 
 ## 15. 单张图片推理（已实现）
 
@@ -437,7 +446,7 @@ uv build
 
 处理器会按模型 patch 网格调整图像尺寸，实际网格记录为 `image_grid_thw`。高分辨率图片和长输出会增加 CPU 耗时及内存占用。默认使用官方 `plain_ocr` 提示词进行文字识别，也可显式选择其他任务；使用非思考模板和贪心生成；不执行重复尾部清理、润色或 Markdown 重写。CPU 使用 float32；CUDA 与 macOS 14 及以上的 MPS 在支持 bfloat16 时使用该精度，否则使用 float32。CUDA 路径已有 RTX 5070 本机推理记录；MPS 路径已有本机实测记录，具体环境和范围见作者变更记录。
 
-模型和 processor 只从本地加载，禁用远端自定义代码。默认资源须先运行 `sync`；指定自包含的完整模型目录时不要求初始化清单。checkpoint 须包含 config、权重及 Transformers 所需的 tokenizer/processor；显式选择项目笔记任务时不依赖模型 prompts；选择官方任务且未指定自定义提示词、缺少 prompts 目录时复用初始化原始 OvisOCR3 的任务提示词。尚不直接支持 LoRA adapter，请先合并并导出完整模型；不接入 vLLM、PDF、并发队列或训练。
+模型和 processor 只从本地加载，禁用远端自定义代码。默认资源须先运行 `sync`；指定自包含的完整模型目录时不要求初始化清单。checkpoint 须包含 config、权重及 Transformers 所需的 tokenizer/processor；显式选择项目笔记任务时不依赖模型 prompts；选择官方任务且未指定自定义提示词、缺少 prompts 目录时复用初始化原始 OvisOCR3 的任务提示词。单图推理使用 `train` 导出的 `merged/`，不直接加载 LoRA adapter。
 
 显式本地模型按权重、根目录 JSON 配置和 Jinja 模板计算 SHA-256 指纹，用于区分同一路径下不同 checkpoint；大模型首次选择需读取权重计算哈希。初始化模型沿用已解析的仓库 revision。
 

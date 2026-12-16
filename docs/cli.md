@@ -9,11 +9,13 @@
 ```bash
 uv sync --locked                          # 只安装基础与开发依赖
 uv sync --locked --extra inference        # 需要推理、评测时安装推理依赖
+uv sync --locked --extra training         # 训练环境，包含推理依赖和 PEFT
 uv run --no-sync ocrmd --help
 uv run --no-sync ocrmd --version
 uv run --no-sync ocrmd sync --help
 uv run --no-sync ocrmd migrate --help
 uv run --no-sync ocrmd prepare --help
+uv run --no-sync ocrmd train --help
 uv run --no-sync ocrmd infer --help
 uv run --no-sync ocrmd benchmark --help
 ```
@@ -260,11 +262,65 @@ uv run --no-sync ocrmd benchmark --baseline --task "笔记转 Markdown" --datase
 
 评分仅移除 Unicode 空白，保留大小写和标点。Markdown 序列距离还包括结构标记差异。详细定义见[批量评测说明](implementation-guide.md#155-批量评测与基线)。
 
-## 5. 退出码与常见处理
+## 5. train：手写行 LoRA 监督微调
+
+训练使用已同步的 OvisOCR3、`plain_ocr.txt` 和 `prepare` 生成的清单。每轮对独立划出的 validation 做贪心生成，以字符错误率最低的适配器导出完整模型。默认测试集不参与训练和选模。
+
+### 5.1 准备与小样本检查
+
+在新环境安装训练依赖并同步资源。若已有专用 PyTorch 环境，可先用 `uv sync --locked --extra training --dry-run` 核对是否会替换现有分发。仅使用 CPU 的环境可按第 1.1 节安装，将其中的 `.[inference]` 换为 `.[training]`。
+
+```bash
+uv sync --locked --extra training
+uv run --no-sync ocrmd sync --resources ovisocr3 casia
+uv run --no-sync ocrmd prepare
+```
+
+已有 `.ocrmd/prepared/casia` 时直接复用，核对其 `audit.json` 的来源与清单指纹。首次在 GPU 上建议先用以下命令检查前向、反向、验证与合并所需的资源。
+
+```bash
+uv run --no-sync ocrmd train --device cuda --limit 32 --validation-limit 8 --max-steps 4 -o .ocrmd/training/smoke
+uv run --no-sync ocrmd benchmark --model .ocrmd/training/smoke/merged --validation .ocrmd/prepared/casia --device cuda --limit 8 --seed 42 --compare-to .ocrmd/training/smoke/checkpoint-4/validation/report.json
+```
+
+上述示例假设至少有 32 条训练行，批量 1、累积 8、训练 1 轮。其他配置以 `training.json` 的 `best_checkpoint` 为准。合并前后计算精度可能有差异，应核对逐行预测。CPU 快速检查可选 `--device cpu --limit 2 --validation-limit 1 --max-steps 1`。仅指定 `--max-steps` 不会限制验证集大小。
+
+### 5.2 正式训练和对照
+
+```bash
+uv run --no-sync ocrmd train --device cuda --epochs 3 -o .ocrmd/training/casia-sft
+uv run --no-sync ocrmd infer line.png --model .ocrmd/training/casia-sft/merged
+uv run --no-sync ocrmd benchmark --model .ocrmd/training/casia-sft/merged --device cuda --compare-to .ocrmd/benchmarks/casia-base/report.json
+```
+
+最后一条命令需要第 4.1 节的同协议 test 基线。实验前固定数据版本和拆分，训练期间使用 validation 选择超参数，最终配置确定后再比较 test。默认 CUDA 可用且支持 BF16 时使用 BF16 基座，其他情况使用 float32。最终合并在 CPU 上使用 float32，当前基座的完整模型约需 3.2 GiB 磁盘，另需适配器及逐轮评测空间。
+
+| 参数 | 默认值及行为 |
+| --- | --- |
+| `--workspace DIR` | `.ocrmd`，读取基座和 CASIA 锁记录 |
+| `--dataset DIR`、`--prepared DIR` | 默认使用锁定的 CASIA 目录和 `<workspace>/prepared/casia`。自定义路径须指向对应的同步目录和划分目录 |
+| `-o/--output DIR` | 默认在 `<workspace>/training/` 下创建，拒绝覆盖已有目录 |
+| `--device auto/cpu/cuda` | auto 优先 CUDA，否则使用 CPU。指定 cuda 且不可用时退出 |
+| `--epochs N`、`--max-steps N` | 默认 1 轮，更新次数可额外设上限。达到上限时验证并导出 |
+| `--batch-size N`、`--accumulation-steps N` | 默认每批 1 行，累积 8 批更新一次。每轮最后不足一组时也执行更新 |
+| `--learning-rate R` | AdamW 初始学习率 0.0001，线性衰减，梯度范数上限 1 |
+| `--rank N`、`--alpha N` | LoRA 默认秩 16，alpha 32 |
+| `--seed N` | 默认 42，控制参数初始化、训练和验证抽样、逐轮打乱，不改变 prepare 的原始划分 |
+| `--limit N`、`--validation-limit N` | 分别限制训练与验证样本数，默认各自全部。验证子集跨轮固定，清单仍完整校验 |
+| `--max-length N` | 默认 2048，包含图像、指令、回答及结束符。超长时报错，不截断监督目标 |
+
+### 5.3 训练产物
+
+- `training.json` 保存状态、参数、版本、数据与提示词指纹、可训练参数名、验证摘要和最佳 checkpoint。CUDA 路径记录训练阶段峰值已分配显存。
+- `selection.txt` 为入选的训练样本池，`prompt.txt` 为实际提示词，`steps.jsonl` 逐次记录更新步、已用样本数、有效回答 token 数、平均损失、裁剪前梯度范数与学习率。
+- `checkpoint-<步数>/` 包含 LoRA 适配器及 `validation/report.json` 等逐行评测结果。验证中若出现失败样本，停止选模并保留错误记录。截断按实际输出计分。CER 同分取较早轮次。
+- `merged/` 是可传给 `infer` 或 `benchmark` 的完整模型。训练仅保存每轮适配器，不保存优化器状态，暂不支持断点续训、多卡或直接用 adapter 目录推理。
+
+## 6. 退出码与常见处理
 
 | 退出码 | 含义 |
 | --- | --- |
-| 0 | 同步成功或交互取消、数据准备成功、推理完整完成；评测全部样本完整完成 |
+| 0 | 同步成功或交互取消、数据准备成功、推理完整完成；评测全部样本完整完成、训练成功导出模型 |
 | 1 | 配置、资源或运行错误 |
 | 2 | 命令行解析错误，或 benchmark 的模型选择不满足二选一 |
 | 3 | 推理部分完成，或评测中存在失败/部分结果 |

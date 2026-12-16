@@ -2,6 +2,11 @@
 
 ## 2026-12-16
 
+### 补充 GPU 训练与导出验收手册
+
+- 命令行手册列出训练环境、小样本检查、正式训练、同协议对照、参数及产物边界。实施指导补充上游复用点和本地适配职责。
+- 核对训练与比较示例通过命令行解析，文档相对路径、围栏和 Git 空白检查通过。确认 CLI 帮助构造不加载 torch、transformers 或 peft。CUDA 命令未在本机执行。
+
 ### 实现 OvisOCR3 LoRA 训练、逐轮验证和最佳权重导出
 
 - `ocrmd_training.train(TrainOptions(...))` 与 `ocrmd train` 使用 prepared 目录的 train 与 validation 清单，不以 test 选模型。复用 Apache-2.0 下 allenai/olmocr 固定提交 `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` 的 LoRA 配置、逐轮采样、梯度累积与裁剪、调度和合并思路，代码文件注明来源。适配 Qwen3.5 混合注意力、按有效回答 token 归一化和本地完整导出。
