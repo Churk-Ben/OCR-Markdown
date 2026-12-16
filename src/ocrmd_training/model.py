@@ -6,6 +6,7 @@
 
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import torch
 from peft import LoraConfig, PeftModel, get_peft_model
@@ -59,22 +60,23 @@ def export_merged(base: Path, adapter: Path, output: Path) -> None:
     model = load_base(base, torch.float32)
     adapted = PeftModel.from_pretrained(model, adapter, is_trainable=False, local_files_only=True)
     merged = adapted.merge_and_unload(safe_merge=True)
-    staging = output.with_name(".merging")
     # 贪心解码不使用采样温度，Transformers 严格校验禁止同时指定 temperature=0。
     if not merged.generation_config.do_sample:
         merged.generation_config.temperature = None
-    merged.save_pretrained(staging)
-    for name in (
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "vocab.json",
-        "merges.txt",
-        "chat_template.jinja",
-        "preprocessor_config.json",
-        "video_preprocessor_config.json",
-        "LICENSE",
-    ):
-        if (base / name).is_file():
-            shutil.copyfile(base / name, staging / name)
-    shutil.copytree(base / "prompts", staging / "prompts")
-    staging.rename(output)
+    with TemporaryDirectory(dir=output.parent) as directory:
+        staging = Path(directory) / "merged"
+        merged.save_pretrained(staging)
+        for name in (
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "vocab.json",
+            "merges.txt",
+            "chat_template.jinja",
+            "preprocessor_config.json",
+            "video_preprocessor_config.json",
+            "LICENSE",
+        ):
+            if (base / name).is_file():
+                shutil.copyfile(base / name, staging / name)
+        shutil.copytree(base / "prompts", staging / "prompts")
+        staging.rename(output)

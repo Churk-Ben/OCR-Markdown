@@ -14,6 +14,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import torch
+from filelock import FileLock
 from torch.optim import AdamW
 from torch.utils.data import DataLoader
 from transformers import AutoProcessor, get_scheduler, set_seed
@@ -24,6 +25,8 @@ from ocrmd_inference import ModelSpec
 from ocrmd_inference.transformers_backend import generate_loaded
 from ocrmd_training import TrainOptions
 from ocrmd_training.batch import LineCollator, answer_loss
+from ocrmd_training.checkpoint import prune_adapters, restore_snapshot, save_snapshot
+from ocrmd_training.curves import write_curves
 from ocrmd_training.model import export_merged, load_base, prepare_lora_model
 from ocrmd_utils import get_logger, write_json_atomic
 
@@ -55,7 +58,7 @@ def _validate(options, model, processor, device, checkpoint: Path, prompt_path: 
     return report
 
 
-def _fit(options: TrainOptions, output: Path, state: dict):
+def _fit(options: TrainOptions, output: Path, state: dict, resume: bool):
     device = state["device"]
     dtype = torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
     lines, fingerprint = load_prepared(options.dataset, options.prepared, "train")
@@ -65,13 +68,11 @@ def _fit(options: TrainOptions, output: Path, state: dict):
     if options.limit is not None:
         lines = random.Random(options.seed).sample(lines, min(options.limit, len(lines)))
     state.update(train_sha256=fingerprint, validation_sha256=validation_hash, samples=len(lines), dtype=str(dtype))
-    (output / "selection.txt").write_text("".join(line.name + "\n" for line in lines), encoding="utf-8")
     prompt_path = output / "prompt.txt"
     base = options.model.directory
     prompt = (base / "prompts/plain_ocr.txt").read_text(encoding="utf-8")
     if not prompt.strip():
         raise ValueError("文字识别提示词为空")
-    prompt_path.write_text(prompt, encoding="utf-8")
     state["prompt_sha256"] = hashlib.sha256(prompt.encode()).hexdigest()
     state["chat_template_sha256"] = hashlib.sha256((base / "chat_template.jinja").read_bytes()).hexdigest()
     processor = AutoProcessor.from_pretrained(base, local_files_only=True, trust_remote_code=False)
@@ -84,21 +85,44 @@ def _fit(options: TrainOptions, output: Path, state: dict):
     if options.max_steps is not None:
         steps = min(steps, options.max_steps)
     state["planned_steps"] = steps
-    write_json_atomic(output / "training.json", state)
     optimizer = AdamW(params, lr=options.learning_rate, weight_decay=0.0)
     scheduler = get_scheduler("linear", optimizer, num_warmup_steps=0, num_training_steps=steps)
     optimizer.zero_grad(set_to_none=True)
-    best_cer = math.inf
-    for epoch in range(options.epochs):
+
+    def save_progress():
+        save_snapshot(output, state, trainable, optimizer, scheduler)
+        write_json_atomic(output / "training.json", state)
+        write_curves(output, state)
+
+    if resume:
+        if prompt_path.read_text(encoding="utf-8") != prompt:
+            raise ValueError("续训目录的提示词与基座不一致")
+        restore_snapshot(output, state, trainable, optimizer, scheduler)
+        if state["epochs"]:
+            prune_adapters(output, state, options.keep_checkpoints)
+        write_curves(output, state)
+        logger.info("已恢复第 %d 次更新，累计处理 %d 行", state["step"], state["samples_seen"])
+    else:
+        prompt_path.write_text(prompt, encoding="utf-8")
+        (output / "selection.txt").write_text("".join(line.name + "\n" for line in lines), encoding="utf-8")
+    write_json_atomic(output / "training.json", state)
+    for epoch in range(len(state["epochs"]), options.epochs):
+        if state.get("early_stopped") or (state["epochs"] and state["epochs"][-1]["step"] >= steps):
+            break
         if device == "cuda":
             torch.cuda.reset_peak_memory_stats()
         model.train()
+        # 使用独立随机数生成器，跳过已完成更新的行，避免重新解码图片。
+        generator = torch.Generator().manual_seed(options.seed + epoch)
+        order = torch.randperm(len(lines), generator=generator).tolist()
+        offset = state["samples_seen"] - epoch * len(lines)
+        step = state["step"]
         loader = DataLoader(
             lines,
+            sampler=order[offset:] if step < steps else [],
             batch_size=options.batch_size,
-            shuffle=True,
             collate_fn=collate,
-            generator=torch.Generator().manual_seed(options.seed + epoch),
+            generator=generator,
         )
         tokens = 0
         total_loss = 0.0
@@ -142,6 +166,8 @@ def _fit(options: TrainOptions, output: Path, state: dict):
             logger.info("更新 %d/%d，loss %.6f，梯度范数 %.6f", step, steps, total_loss / tokens, norm)
             total_loss = 0.0
             tokens = 0
+            if step == 1 or step % options.save_steps == 0 or step >= steps or index == len(loader):
+                save_progress()
             if step >= steps:
                 break
 
@@ -150,6 +176,10 @@ def _fit(options: TrainOptions, output: Path, state: dict):
                 state.get("peak_train_cuda_bytes", 0), torch.cuda.max_memory_allocated()
             )
         checkpoint = output / f"checkpoint-{step}"
+        attempt = 1
+        while checkpoint.exists():
+            attempt += 1
+            checkpoint = output / f"checkpoint-{step}-attempt-{attempt}"
         model.save_pretrained(checkpoint, save_embedding_layers=False)
         report = _validate(options, model, processor, device, checkpoint, prompt_path)
         if report["dataset"]["manifest_sha256"] != validation_hash:
@@ -157,34 +187,24 @@ def _fit(options: TrainOptions, output: Path, state: dict):
         if state["epochs"] and report["protocol_sha256"] != state["epochs"][0]["protocol_sha256"]:
             raise RuntimeError("各轮验证协议不一致")
         summary = report["summary"]
-        state["epochs"].append(dict(step=step, protocol_sha256=report["protocol_sha256"], validation=summary))
-        if summary["sequence_cer"] < best_cer:
-            best_cer = summary["sequence_cer"]
-            state.update(best_checkpoint=checkpoint.name, best_cer=best_cer)
-        write_json_atomic(output / "training.json", state)
+        state["epochs"].append(
+            dict(step=step, checkpoint=checkpoint.name, protocol_sha256=report["protocol_sha256"], validation=summary)
+        )
+        if summary["sequence_cer"] < state.get("best_cer", math.inf):
+            state.update(best_checkpoint=checkpoint.name, best_cer=summary["sequence_cer"], stale_epochs=0)
+        else:
+            state["stale_epochs"] += 1
+        if options.patience and state["stale_epochs"] >= options.patience:
+            state["early_stopped"] = True
+        save_progress()
         logger.info("验证 CER %.4f%%，当前最佳 %s", 100 * summary["sequence_cer"], state["best_checkpoint"])
-        if state["step"] >= steps:
+        prune_adapters(output, state, options.keep_checkpoints)
+        if state["step"] >= steps or state.get("early_stopped"):
             break
 
 
-def run(options: TrainOptions) -> dict:
+def run(options: TrainOptions, *, resume: bool = False) -> dict:
     """记录训练与导出状态，失败和中断时保留已写出的适配器及指标。"""
-    for name in (
-        "batch_size",
-        "epochs",
-        "accumulation_steps",
-        "rank",
-        "alpha",
-        "max_length",
-        "limit",
-        "validation_limit",
-        "max_steps",
-    ):
-        value = getattr(options, name)
-        if value is not None and value < 1:
-            raise ValueError(f"{name} 必须大于零")
-    if not math.isfinite(options.learning_rate) or options.learning_rate <= 0:
-        raise ValueError("学习率必须为有限正数")
     device = options.device
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -201,12 +221,22 @@ def run(options: TrainOptions) -> dict:
         "epochs": [],
         "versions": {name: version(name) for name in ("torch", "torchvision", "transformers", "peft", "accelerate")},
     }
-    output.mkdir(parents=True, exist_ok=False)
+    if resume:
+        if (output / "merged").exists() or not (output / "resume.pt").is_file():
+            raise ValueError("训练已导出或目录缺少可恢复的 resume.pt")
+    else:
+        output.mkdir(parents=True, exist_ok=False)
+    with FileLock(output / ".train.lock", timeout=0):
+        return _execute(options, output, state, resume)
+
+
+def _execute(options: TrainOptions, output: Path, state: dict, resume: bool) -> dict:
     try:
-        write_json_atomic(output / "training.json", state)
-        _fit(options, output, state)
+        if not resume:
+            write_json_atomic(output / "training.json", state)
+        _fit(options, output, state, resume)
         gc.collect()
-        if device == "cuda":
+        if state["device"] == "cuda":
             torch.cuda.empty_cache()
         export_merged(options.model.directory, output / state["best_checkpoint"], output / "merged")
         state["status"] = "complete"
@@ -215,5 +245,6 @@ def run(options: TrainOptions) -> dict:
         state["error"] = {"type": type(exc).__name__, "message": str(exc)}
         raise
     finally:
-        write_json_atomic(output / "training.json", state)
+        if not resume or "resumed_from" in state:
+            write_json_atomic(output / "training.json", state)
     return state
