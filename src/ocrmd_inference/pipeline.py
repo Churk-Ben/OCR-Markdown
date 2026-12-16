@@ -30,6 +30,11 @@ class ModelSpec:
     revision: str
     prompt_directory: Path | None = None
 
+    @property
+    def model_type(self) -> str | None:
+        """按本地配置识别网络，无须导入深度学习依赖。"""
+        return json.loads((self.directory / "config.json").read_text(encoding="utf-8")).get("model_type")
+
 
 @dataclass(frozen=True)
 class InferenceOptions:
@@ -167,29 +172,40 @@ def infer(options: InferenceOptions, *, generator=None) -> InferenceResult:
                 metadata["versions"][package] = version(package)
             except PackageNotFoundError as exc:
                 raise InferenceError("缺少推理依赖，请安装项目的 inference 可选依赖组") from exc
-        config = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
-        if config.get("model_type") != "qwen3_5":
-            raise InferenceError("当前推理适配仅支持 OvisOCR3 的 qwen3_5 架构")
-        prompt_path = (
-            options.prompt_path
-            or project_prompt_path(options.task)
-            or ((options.model.prompt_directory or model_path) / "prompts" / f"{TASKS[options.task]}.txt")
-        )
-        prompt = prompt_path.read_text(encoding="utf-8")
-        if not prompt.strip():
-            raise InferenceError("模型的任务提示词为空")
-        (output / "prompt.txt").write_text(prompt, encoding="utf-8")
-        metadata["prompt"] = {
-            "name": TASKS[options.task],
-            "path": str(prompt_path.resolve()),
-            "sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-        }
+        model_type = options.model.model_type
+        if model_type == "ocrmd_hybrid":
+            from ocrmd_inference.hybrid_backend import HybridGenerator
+
+            if options.task != "文字识别" or options.prompt_path is not None:
+                raise InferenceError("混合网络仅支持无提示词的手写行文字识别")
+            generator = generator or HybridGenerator()
+            prompt = ""
+            metadata["prompt"] = None
+            metadata["generation"].update(min_pixels=None, max_pixels=None, resize_height=48)
+        elif model_type == "qwen3_5":
+            prompt_path = (
+                options.prompt_path
+                or project_prompt_path(options.task)
+                or ((options.model.prompt_directory or model_path) / "prompts" / f"{TASKS[options.task]}.txt")
+            )
+            prompt = prompt_path.read_text(encoding="utf-8")
+            if not prompt.strip():
+                raise InferenceError("模型的任务提示词为空")
+            (output / "prompt.txt").write_text(prompt, encoding="utf-8")
+            metadata["artifacts"]["prompt"] = "prompt.txt"
+            metadata["prompt"] = {
+                "name": TASKS[options.task],
+                "path": str(prompt_path.resolve()),
+                "sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+            }
+        else:
+            raise InferenceError(f"不支持的模型架构：{model_type}")
         template_path = model_path / "chat_template.jinja"
         if template_path.is_file():
             metadata["model"]["chat_template_sha256"] = hashlib.sha256(template_path.read_bytes()).hexdigest()
         image, metadata["input"] = _prepare_image(image_path)
         image.save(output / "input.png")
-        metadata["artifacts"].update(input="input.png", prompt="prompt.txt")
+        metadata["artifacts"]["input"] = "input.png"
         metadata["timings_seconds"]["prepare"] = perf_counter() - started
         from ocrmd_inference.transformers_backend import generate
 

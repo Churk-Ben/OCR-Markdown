@@ -31,7 +31,7 @@ def run(args: argparse.Namespace) -> int:
         else:
             dataset = Path(dataset)
         prompt = args.prompt
-        if prompt is None and project_prompt_path(args.task) is None:
+        if prompt is None and model.model_type != "ocrmd_hybrid" and project_prompt_path(args.task) is None:
             base = model if args.baseline else model_from_workspace(workspace, baseline=True)
             prompt = base.directory / "prompts" / f"{TASKS[args.task]}.txt"
         report = evaluate(

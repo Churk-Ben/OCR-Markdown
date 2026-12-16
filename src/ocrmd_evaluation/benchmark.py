@@ -9,6 +9,7 @@ from pathlib import Path
 from ocrmd_evaluation.dataset import EvaluationError, load_samples
 from ocrmd_evaluation.metrics import normalize, score
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, ModelSpec, infer
+from ocrmd_inference.hybrid_backend import HybridGenerator
 from ocrmd_inference.tasks import MARKDOWN_TASKS, output_extension, project_prompt_path
 from ocrmd_inference.transformers_backend import TransformersGenerator
 from ocrmd_utils import get_logger, write_json_atomic
@@ -46,6 +47,9 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
     if options.task not in BENCHMARK_TASKS:
         raise EvaluationError("评测仅支持文字识别和 Markdown 任务")
     plain_text = options.task == "文字识别"
+    hybrid = options.model.model_type == "ocrmd_hybrid"
+    if hybrid and (not plain_text or options.prompt_path is not None):
+        raise EvaluationError("混合网络仅支持无提示词的手写行文字识别")
     extension = output_extension(options.task)
     max_new_tokens = options.max_new_tokens
     if max_new_tokens is None:
@@ -57,14 +61,16 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
     samples, dataset = load_samples(
         options.dataset, options.limit, seed=options.seed, plain_text=plain_text, validation=options.validation
     )
-    prompt_path = (
-        options.prompt_path
-        or project_prompt_path(options.task)
-        or ((options.model.prompt_directory or options.model.directory) / "prompts" / f"{TASKS[options.task]}.txt")
-    )
-    prompt = prompt_path.read_text(encoding="utf-8")
-    if not prompt.strip():
-        raise EvaluationError("评测提示词为空")
+    prompt = None
+    if not hybrid:
+        prompt_path = (
+            options.prompt_path
+            or project_prompt_path(options.task)
+            or ((options.model.prompt_directory or options.model.directory) / "prompts" / f"{TASKS[options.task]}.txt")
+        )
+        prompt = prompt_path.read_text(encoding="utf-8")
+        if not prompt.strip():
+            raise EvaluationError("评测提示词为空")
     sample_records = []
     for sample in samples:
         if not normalize(sample.reference):
@@ -82,7 +88,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "version": "sequence-edit-v1",
         "dataset_format": dataset["format"],
         "samples": sample_records,
-        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest() if prompt else None,
         "task": TASKS[options.task],
         "normalization": "remove-unicode-whitespace-only",
         "max_new_tokens": max_new_tokens,
@@ -93,6 +99,8 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "enable_thinking": False,
         "failure_policy": "empty-prediction; partial-output-is-scored; unprocessed-is-not-scored",
     }
+    if hybrid:
+        protocol.update(min_pixels=None, max_pixels=None, resize_height=48, decoder="hybrid-attention-v1")
     if options.validation is not None:
         protocol["manifest_sha256"] = dataset["manifest_sha256"]
     if plain_text:
@@ -113,7 +121,8 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         output.mkdir(parents=True, exist_ok=False)
     except FileExistsError as exc:
         raise EvaluationError(f"结果目录已存在：{output}") from exc
-    (output / "prompt.txt").write_text(prompt, encoding="utf-8")
+    if prompt is not None:
+        (output / "prompt.txt").write_text(prompt, encoding="utf-8")
     report = {
         "schema_version": 1,
         "status": "running",
@@ -131,7 +140,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "summary": None,
     }
     _save(output, report)
-    generator = generator or TransformersGenerator()
+    generator = generator or (HybridGenerator() if hybrid else TransformersGenerator())
     errors = output / "errors.jsonl"
     errors.touch()
     try:
@@ -150,7 +159,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
                         max_new_tokens=max_new_tokens,
                         min_pixels=options.min_pixels,
                         max_pixels=options.max_pixels,
-                        prompt_path=output / "prompt.txt",
+                        prompt_path=None if hybrid else output / "prompt.txt",
                         task=options.task,
                     ),
                     generator=generator,

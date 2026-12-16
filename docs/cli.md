@@ -341,6 +341,24 @@ uv run --no-sync ocrmd train --resume .ocrmd/training/casia-sft
 - `checkpoint-<步数>/` 默认包含 LoRA 适配器及 `validation/report.json` 等逐行评测结果。验证中若出现失败样本，停止选模并保留错误记录。截断按实际输出计分。CER 同分取较早轮次。
 - `merged/` 是可传给 `infer` 或 `benchmark` 的完整模型。训练仅支持单设备。推理不能直接使用适配器目录或训练快照。
 
+### 5.5 从零训练 CNN + Transformer 手写行模型
+
+指定 `--arch hybrid` 时，训练只需 CASIA 行图和第 2.3 节生成的划分。安装 `inference` 或 `training` 依赖组均可，无需同步 OvisOCR3。省略架构时沿用 LoRA。
+
+以下命令用 4 行训练、2 行验证，完成两次更新并保存一个可独立重载的模型。请使用新输出目录，并把 `line.png` 换成一张横向手写行图。
+
+```bash
+uv run --no-sync python -m ocrmd train --arch hybrid --limit 4 --batch-size 2 --validation-limit 2 -o .ocrmd/training/hybrid-demo
+uv run --no-sync python -m ocrmd infer line.png --model .ocrmd/training/hybrid-demo/checkpoint-2
+uv run --no-sync python -m ocrmd benchmark --model .ocrmd/training/hybrid-demo/checkpoint-2 --validation .ocrmd/prepared/casia --limit 2 --seed 42
+```
+
+- 正式实验请去掉两个抽样上限。词表只包含选中训练行的字符和四个特殊符号，保留大小写、标点及空白。模型无法直接输出词表外的字符。
+- 行图转灰度并等比缩放至高 48 像素，宽度上限 4096。水平每 8 像素对应一个编码位置，CTC 要求位置数至少等于字符数加相邻重复次数。标注含结束符最多 128 个位置。超限报错，保留原始标注。
+- 默认批量 8、1 轮、AdamW 初始学习率 0.0003，按余弦衰减。损失为 0.3 倍 CTC 加 0.7 倍自回归交叉熵。支持第 5.2 节中的设备、学习率、批量、轮数、抽样、步数、快照和早停选项。不要传入 `rank`、`alpha`、`accumulation_steps`、`max_length` 或 `keep_checkpoints`。
+- 每轮保存完整的 `checkpoint-<步数>/`，内含 `config.json`、`tokenizer.json` 和 `model.safetensors`。按验证 CER 选择最佳目录，见 `training.json` 的 `best_checkpoint`。训练中断后用 `ocrmd train --resume 训练目录` 继续，程序自动识别架构。
+- 验证、推理和评测使用 Transformer 贪心解码，仅支持无提示词的文字识别。固定行高，不使用 OvisOCR3 的像素预算。`--max-new-tokens` 最多生效 128 步。未生成结束符时，非空预测按截断计分。可在 Python 中另用 `HybridOCR.predict_ctc` 检查辅助头。
+
 ## 6. 退出码与常见处理
 
 | 退出码 | 含义 |

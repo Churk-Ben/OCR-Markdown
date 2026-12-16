@@ -50,7 +50,14 @@ def select_model(
         digest.update(path.name.encode("utf-8") + b"\0")
         with path.open("rb") as stream:
             digest.update(hashlib.file_digest(stream, "sha256").digest())
-    prompt_directory = directory
+    revision = "sha256:" + digest.hexdigest()
+    spec = ModelSpec(directory, "local", revision, directory)
+    try:
+        if spec.model_type == "ocrmd_hybrid":
+            return spec
+    except (ValueError, AttributeError) as exc:
+        raise InferenceError("本地模型配置无效") from exc
     if fallback_prompts and not (directory / "prompts").is_dir():
         prompt_directory = model_from_workspace(workspace, baseline=True).directory
-    return ModelSpec(directory, "local", "sha256:" + digest.hexdigest(), prompt_directory)
+        return ModelSpec(directory, "local", revision, prompt_directory)
+    return spec
