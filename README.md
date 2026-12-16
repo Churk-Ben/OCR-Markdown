@@ -1,66 +1,43 @@
-# OCR-Markdown
+# OCR-Markdown · 中文手写行识别
 
-面向手写笔记识别与 Markdown 重建的课程设计项目。
-计划复用 [olmOCR](https://github.com/allenai/olmocr) 的训练与推理基础设施，
-微调 [OvisOCR3](https://huggingface.co/ATH-MaaS/OvisOCR3)，提高文字识别和结构重建质量。
+本课设的目标是通过 LoRA 监督微调（SFT）降低 [OvisOCR3](https://huggingface.co/ATH-MaaS/OvisOCR3) 的中文手写识别错误率。输入一张手写文字行图，输出原文，保留数字、大小写和标点，不纠错、润色或补写。训练、单图推理和批量评测默认使用同一条文字识别指令。
 
-## 重建原则
+训练循环和批处理参考 [olmOCR](https://github.com/allenai/olmocr/tree/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/train)。项目针对 OvisOCR3 的混合注意力层注入 LoRA，冻结基座和视觉编码器，只监督回答与结束符。每轮按验证集字符错误率（CER）选模，导出可直接推理的完整模型。
 
-- 忠实保留原笔记内容和组织关系，不默认润色、摘要、纠错或补写。
-- 允许为符合 Markdown 语法规范化结构标记，例如补齐列表缩进、调整序号分隔符。
-- 保留标题层级、列表父子关系、表格结构、公式及注释引用关系。
-- 不因格式整理改变题号或引用含义，不自动删除页顶、页底及旁注中的有效内容。
+## 在 GPU 上试跑
 
-## 技术路线
-
-| 部分 | 计划 |
-| --- | --- |
-| 通用基础设施 | 复用 olmOCR 的页面渲染、任务队列、并发调度及训练循环等机制 |
-| 模型适配 | 接入 OvisOCR3 的模型架构、processor、聊天模板、输出解析及模型导出 |
-| 领域微调 | 建立人工核验的手写笔记数据，先完成 SFT，再评估其他训练方式 |
-| 结构重建 | 通过模型识别结构，以确定性规则规范化 Markdown 语法 |
-| 效果评测 | 对比微调前后内容准确性、结构质量、完整性及运行开销 |
-
-首阶段建议采用本地批量推理和单页训练样本；GRPO、复杂跨页重建、量化和集群执行作为后续扩展。
-输出格式建议支持 Markdown、LaTeX、必要的 HTML 表格和图片资源，具体渲染约定尚待确定。
-
-## 当前状态
-
-已实现资源同步（模型、OmniDocBench、CASIA 手写行图）、可选择完整本地 checkpoint 的单张图片推理，以及批量字符序列评测。
-已验证 CPU 单页推理和小样本评测链路；真实微调 checkpoint、正式效果评测和训练尚未验证。
-
-## 命令行
-
-需要 Python `>=3.12` 和 `uv`。
+需要 Python 3.12 或更高版本和 uv。以下命令适用于新的 CUDA 环境。已有专用 PyTorch 环境时，先用 `uv sync --locked --extra training --dry-run` 核对依赖变动，避免替换现有分发。
 
 ```bash
-uv sync --locked --extra inference          # 安装依赖
-uv run --no-sync ocrmd sync                 # 交互选择模型与数据集
-uv run --no-sync ocrmd infer notes.jpg       # 单张图片推理
-uv run --no-sync ocrmd benchmark --baseline  # 原始模型评测
+uv sync --locked --extra training
+uv run --no-sync ocrmd sync --resources ovisocr3 casia
+uv run --no-sync ocrmd prepare
+uv run --no-sync ocrmd train --config configs/casia-lora.toml --device cuda --limit 32 --validation-limit 8 --max-steps 4 -o .ocrmd/training/smoke
 ```
 
-完整参数、资源配置及旧清单迁移见[命令行手册](docs/cli.md)。
+已生成同一份划分时可跳过 `prepare`。试跑完成后，打开 `.ocrmd/training/smoke/curves.svg` 查看损失、验证 CER、学习率和梯度范数。将下方的 `line.png` 换成本地手写行图。
 
-## 实施顺序
+```bash
+uv run --no-sync ocrmd infer line.png
+uv run --no-sync ocrmd infer line.png --model .ocrmd/training/smoke/merged
+```
 
-1. 确定标注规则、代表样例与数据划分。
-2. 建立原始 OvisOCR3 推理和评测基线。
-3. 完成训练数据、模型接口及导出适配，验证小样本训练闭环。
-4. 开展正式 SFT，比较模型与规范化各自带来的变化。
-5. 根据效果与课设资源决定后续扩展。
+[训练配置](configs/casia-lora.toml)默认跑 3 轮，命令行可覆盖其中的参数。正式训练请使用新目录。中断后可通过 `ocrmd train --resume 训练目录` 恢复最近一次快照。详见[训练、续训与基座对照](docs/cli.md#5-train手写行-lora-监督微调)。
 
-## 文档
+## 如何判断识别效果
 
-- [命令行手册](docs/cli.md)：安装、同步、推理、评测与资源配置。
-- [实施指导](docs/implementation-guide.md)：复用清单、适配细节、重建契约、数据规范、评测与阶段验收。
-- [项目约束](AGENTS.md)：编码、提交和文档维护约定。
-- [变更与验收记录](docs/CHANGELOG/)。
+- **数据划分**　默认同步 CASIA-HWDB2-line 的前 8,000 条训练行和前 2,000 条测试行。`prepare` 按文本重合分组，从训练行中划出验证集。测试集只用于最终对照。
+- **指标**　用相同输入和生成参数比较基座与微调模型。CER 为编辑距离之和除以参考字符总数，越低越好。评分时只移除 Unicode 空白，同时报告整行匹配率、替换、删除、插入和失败情况。
+- **结论边界**　本地默认划分中，2,000 条测试行有 1,681 条与训练行共享连续 12 个字符。各次划分以 `audit.json` 为准。对于新文章、新书写者和真实笔记的表现，需另用独立材料验证。
 
-指导文档的 olmOCR 源码分析固定到提交 `f7cfe4c22098`；默认模型 revision 由 `sync` 解析并记录，推理依赖已锁定。
+已在 CPU 上验证小样本训练、中断恢复、合并导出和重载。正式训练的显存需求、识别提升和泛化表现仍待实测。
+
+## 项目资料
+
+- [命令行手册](docs/cli.md)涵盖环境安装、资源同步、数据划分、推理、评测和训练。
+- [实施指导](docs/implementation-guide.md)说明训练适配、数据规范和评测协议。历史 Markdown 任务仅供兼容性参考。
+- [项目约束](AGENTS.md)与[变更及验收记录](docs/CHANGELOG/)供开发协作查阅。
 
 ## 许可与来源
 
-项目采用 [Apache-2.0 许可证](LICENSE)。
-olmOCR 与 OvisOCR3 分别提供框架参考和模型基础；后续复用应保留来源及相关许可信息。
-CASIA-HWDB2-line 取自 Hugging Face 镜像 [Teklia/CASIA-HWDB2-line](https://huggingface.co/datasets/Teklia/CASIA-HWDB2-line)，原始数据为 CASIA-HWDB2，仅限非商业科研用途，使用前请核对原始条款。
+项目代码采用 [Apache-2.0 许可证](LICENSE)。模型和数据各自遵循其来源条款。行图来自 [Teklia/CASIA-HWDB2-line](https://huggingface.co/datasets/Teklia/CASIA-HWDB2-line) 镜像，原始数据为 CASIA-HWDB2，仅限非商业科研用途，使用前请核对原始条款。

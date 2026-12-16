@@ -22,7 +22,7 @@ GLOBAL_ARGUMENTS = (
 
 def build_parser(commands: Sequence[Command] = COMMANDS) -> argparse.ArgumentParser:
     """通过全局参数和子命令声明构造解析器。"""
-    parser = argparse.ArgumentParser(prog="ocrmd", description="手写笔记 OCR 项目工具")
+    parser = argparse.ArgumentParser(prog="ocrmd", description="中文手写行识别、微调与评测工具")
     for argument in GLOBAL_ARGUMENTS:
         argument.register(parser)
     register_commands(parser, commands, dest="command")

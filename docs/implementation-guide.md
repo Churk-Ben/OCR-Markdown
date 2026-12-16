@@ -1,6 +1,6 @@
 # OvisOCR3 中文手写文字识别后训练实施指导
 
-项目以降低中文手写文字的字符错误率为主线。复用 olmOCR 的训练与推理机制，适配 OvisOCR3，先建立手写行基线，再用 LoRA 做监督微调（SFT），最后验证未见内容和真实笔记上的识别效果。已有单设备 LoRA SFT、验证选模和完整导出入口。正式微调收益及跨作者泛化仍待评测。
+项目以降低中文手写文字的字符错误率为主线。复用 olmOCR 的训练与推理机制，适配 OvisOCR3，先建立手写行基线，再用 LoRA 做监督微调（SFT），最后验证未见内容和真实笔记上的识别效果。单设备 SFT 支持配置文件、断点续训、训练曲线、验证选模和完整导出。正式微调收益及跨作者泛化仍待评测。
 
 ## 1. 要求、建议与证据范围
 
@@ -214,6 +214,8 @@ LoRA 导出需区分 adapter 形式与合并权重形式，明确推理端实际
 - [模型适配](../src/ocrmd_training/model.py) 改写上游 `prepare_lora_model` 和 `merge_lora_adapter_checkpoint` [S5][S8]。按语言模型层类型显式定位线性注意力的 `in_proj_qkv/out_proj` 和全注意力的 `q_proj/k_proj/v_proj/o_proj`。只训练 LoRA A/B，冻结基座、视觉编码器及连接层。
 - [批处理](../src/ocrmd_training/batch.py) 对接 OvisOCR3 processor。共用推理前缀，按样本核对回答后缀，保留 `image_grid_thw`、`pixel_values` 和 `mm_token_type_ids`。标签只保留原文与 `<|im_end|>`，其余位置为 -100。把标签左移一位后仅投影需要预测回答的序列位置。
 - [训练循环](../src/ocrmd_training/trainer.py) 复用上游逐轮种子、AdamW、梯度累积与裁剪、学习率调度 [S5]。先累计回答交叉熵之和，再按有效 token 总数归一化梯度。检测空监督、未接入的参数、非有限损失或异常梯度。
+- [配置与续训](cli.md#53-配置与断点续训)使用 TOML 和命令行参数。[快照](../src/ocrmd_training/checkpoint.py)在完整更新后原子替换，恢复时按轮次种子重建采样顺序，跳过已完成的行。优化器绑定当前可训练参数，再加载保存的状态。验证前后各保存一次，以区分未完成的验证和已完成的轮次。
+- [训练曲线](../src/ocrmd_training/curves.py)由逐步日志和已完成的验证摘要生成，不依赖在线跟踪服务。早停和权重数量限制均需显式开启，验证 CER 同分时保留较早的轮次。
 - 验证直接使用内存中的适配模型和现有贪心生成、评测协议。每轮固定验证样本、提示词与生成预算，以 CER 选取适配器。在 CPU 上重新加载同一基座与入选适配器，安全合并并保留本地 tokenizer、图像配置、模板和任务提示词。贪心生成配置省略采样温度，保留结束符和填充标识。
 
 ## 6. 依赖与运行环境
@@ -511,7 +513,7 @@ uv build
 
 显式选择 Markdown 任务时默认使用 OmniDocBench。协议 `omnidocbench-note-zh-v1` 筛选简体中文笔记，按 order 拼接非 ignore 块的 text、latex 或 html。序列距离包含标记差异，无法单独衡量结构正确性，也不等同于官方总分。
 
-批量编排与评分位于并列包 `ocrmd_evaluation`，公开 `BenchmarkOptions`、`evaluate`、`load_samples` 等接口；依赖 `ocrmd_inference`，不依赖 CLI 或初始化清单。CLI 负责资源选择，所有包共用根目录依赖与构建配置。当前未实现断点续跑、并发推理、LoRA adapter 加载或官方评分器。
+批量编排与评分位于并列包 `ocrmd_evaluation`，公开 `BenchmarkOptions`、`evaluate`、`load_samples` 等接口；依赖 `ocrmd_inference`，不依赖 CLI 或初始化清单。CLI 负责资源选择，所有包共用根目录依赖与构建配置。批量评测当前未实现断点续跑、并发推理、LoRA adapter 加载或官方评分器。
 
 ## 16. 来源索引
 

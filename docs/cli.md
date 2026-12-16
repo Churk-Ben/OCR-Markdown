@@ -288,7 +288,7 @@ uv run --no-sync ocrmd benchmark --model .ocrmd/training/smoke/merged --validati
 ### 5.2 正式训练和对照
 
 ```bash
-uv run --no-sync ocrmd train --device cuda --epochs 3 -o .ocrmd/training/casia-sft
+uv run --no-sync ocrmd train --config configs/casia-lora.toml --device cuda -o .ocrmd/training/casia-sft
 uv run --no-sync ocrmd infer line.png --model .ocrmd/training/casia-sft/merged
 uv run --no-sync ocrmd benchmark --model .ocrmd/training/casia-sft/merged --device cuda --compare-to .ocrmd/benchmarks/casia-base/report.json
 ```
@@ -308,13 +308,34 @@ uv run --no-sync ocrmd benchmark --model .ocrmd/training/casia-sft/merged --devi
 | `--seed N` | 默认 42，控制参数初始化、训练和验证抽样、逐轮打乱，不改变 prepare 的原始划分 |
 | `--limit N`、`--validation-limit N` | 分别限制训练与验证样本数，默认各自全部。验证子集跨轮固定，清单仍完整校验 |
 | `--max-length N` | 默认 2048，包含图像、指令、回答及结束符。超长时报错，不截断监督目标 |
+| `--config FILE` | 使用 TOML 中的训练参数，显式命令行参数优先 |
+| `--resume DIR` | 从未完成的训练目录原地恢复，不能同时指定 `-o` |
+| `--save-steps N` | 每 N 次优化器更新保存一次快照，默认 100。首步和验证前后额外保存 |
+| `--patience N` | 连续 N 轮验证 CER 未严格下降时停止并导出最佳模型，默认关闭 |
+| `--keep-checkpoints N` | 默认保留全部。设限时在已验证的适配器中保留最佳及最近的其他权重，共至多 N 份。设为 1 只保留最佳。保留各轮验证报告 |
 
-### 5.3 训练产物
+### 5.3 配置与断点续训
+
+[示例配置](../configs/casia-lora.toml)使用 3 轮，不加载配置时默认 1 轮。配置文件只接受 `[training]` 表，使用上表中训练参数对应的下划线名称，例如 `batch_size` 和 `learning_rate`。资源位置、输出目录和续训目录通过命令行指定。临时调整参数可使用 `--config configs/casia-lora.toml --epochs 2`。
+
+若第 5.2 节的训练中断，在同一工作区运行以下命令，无需重传原配置。
+
+```bash
+uv run --no-sync ocrmd train --resume .ocrmd/training/casia-sft
+```
+
+- 保留完整训练目录和原资源。续训读取 `training.json` 的参数，核对快照中的基座版本、训练与验证清单、提示词、模板、训练参数、实际设备和精度。更改超参数或增加训练轮数时须新建实验。
+- 从最近一次写完的 `resume.pt` 继续。快照之后的更新会重算，`steps.jsonl` 先回退到快照位置。验证中断时重新验证，原有目录保留，新目录带 `-attempt-N` 后缀。仅导出中断时可重试导出。
+- 首次快照尚未写完、旧版仅有适配器、已有 `merged/` 或其他进程正在使用目录时，均不支持续训。只加载可信的本地训练产物。
+
+### 5.4 训练产物
 
 - `training.json` 保存状态、参数、版本、数据与提示词指纹、可训练参数名、验证摘要和最佳 checkpoint。CUDA 路径记录训练阶段峰值已分配显存。
 - `selection.txt` 为入选的训练样本池，`prompt.txt` 为实际提示词，`steps.jsonl` 逐次记录更新步、已用样本数、有效回答 token 数、平均损失、裁剪前梯度范数与学习率。
-- `checkpoint-<步数>/` 包含 LoRA 适配器及 `validation/report.json` 等逐行评测结果。验证中若出现失败样本，停止选模并保留错误记录。截断按实际输出计分。CER 同分取较早轮次。
-- `merged/` 是可传给 `infer` 或 `benchmark` 的完整模型。训练仅保存每轮适配器，不保存优化器状态，暂不支持断点续训、多卡或直接用 adapter 目录推理。
+- `resume.pt` 是滚动覆盖的训练快照，保存当前 LoRA 权重、优化器、学习率调度器、随机状态、采样进度及指标。可从 `training.json` 的 `saved_step` 查看已保存步数。
+- `curves.svg` 随快照刷新，浏览器可直接打开。横轴为优化器更新步数，训练损失、学习率和裁剪前梯度范数按步记录，验证 CER 仅在完成验证的步数上绘点。
+- `checkpoint-<步数>/` 默认包含 LoRA 适配器及 `validation/report.json` 等逐行评测结果。验证中若出现失败样本，停止选模并保留错误记录。截断按实际输出计分。CER 同分取较早轮次。
+- `merged/` 是可传给 `infer` 或 `benchmark` 的完整模型。训练仅支持单设备。推理不能直接使用适配器目录或训练快照。
 
 ## 6. 退出码与常见处理
 
