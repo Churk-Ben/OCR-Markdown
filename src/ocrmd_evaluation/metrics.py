@@ -1,4 +1,16 @@
-"""字符序列评分；只忽略 Unicode 空白，保留标点、大小写及 Markdown 标记。"""
+"""严格字符序列评分与手写行标点加权评分。"""
+
+import re
+
+HANDWRITING_VERSION = "handwriting-punctuation-v1"
+_WIDTH = str.maketrans("，．：；！？（）", ",.:;!?()")
+_PUNCTUATION = frozenset(",.:;!?()，．：；！？（）、。")
+_PROTECTED = re.compile(
+    r"`[^`]*`|\$[^$]*\$"  # 显式代码与公式
+    r"|(?<=[a-zA-Z0-9_])[,，、.．。:：;；](?=[a-zA-Z0-9_])"  # 数值及标识符间的分隔符
+    r"|(?<!\d)[.．](?=\d)"  # 省略整数部分的小数
+    r"|(?<=[a-zA-Z_0-9])[（(][^()（）]*[)）]"  # 单层函数调用
+)
 
 
 def normalize(text: str) -> str:
@@ -6,24 +18,28 @@ def normalize(text: str) -> str:
     return "".join(text.split())
 
 
-def _alignment(reference: str, prediction: str) -> tuple[int, int, int, int]:
-    """两行动态规划，返回距离、替换、删除、插入数。等代价时依次优先对角、删除、插入。"""
-    previous = [(j, 0, 0, j) for j in range(len(prediction) + 1)]
+def _alignment(reference: str, prediction: str) -> tuple[int, int, int, int, int]:
+    """返回距离、替换、删除、插入及涉及标点的编辑数。等代价时依次优先对角、删除、插入。"""
+    previous = [(0, 0, 0, 0, 0)]
+    for j, char in enumerate(prediction, 1):
+        previous.append((j, 0, 0, j, previous[-1][4] + (char in _PUNCTUATION)))
     for i, left in enumerate(reference, 1):
-        current = [(i, 0, i, 0)]
+        current = [(i, 0, i, 0, previous[0][4] + (left in _PUNCTUATION))]
         for j, right in enumerate(prediction, 1):
             diagonal, above, before = previous[j - 1], previous[j], current[-1]
             if left == right:
                 current.append(diagonal)
             elif diagonal[0] <= min(above[0], before[0]):
-                d, sub, delete, insert = diagonal
-                current.append((d + 1, sub + 1, delete, insert))
+                d, sub, delete, insert, punct = diagonal
+                current.append(
+                    (d + 1, sub + 1, delete, insert, punct + (left in _PUNCTUATION or right in _PUNCTUATION))
+                )
             elif above[0] <= before[0]:
-                d, sub, delete, insert = above
-                current.append((d + 1, sub, delete + 1, insert))
+                d, sub, delete, insert, punct = above
+                current.append((d + 1, sub, delete + 1, insert, punct + (left in _PUNCTUATION)))
             else:
-                d, sub, delete, insert = before
-                current.append((d + 1, sub, delete, insert + 1))
+                d, sub, delete, insert, punct = before
+                current.append((d + 1, sub, delete, insert + 1, punct + (right in _PUNCTUATION)))
         previous = current
     return previous[-1]
 
@@ -33,12 +49,48 @@ def edit_distance(reference: str, prediction: str) -> int:
     return _alignment(reference, prediction)[0]
 
 
-def score(reference: str, prediction: str) -> dict:
+def _units(text: str) -> list[tuple[str, str, float]]:
+    """为每个字符保留原字、宽度归一形式与插删代价。技术片段中的标点全价计分。"""
+    protected = {i for match in _PROTECTED.finditer(text) for i in range(*match.span())}
+    return [
+        (c, c.translate(_WIDTH), 0.5) if c in _PUNCTUATION and i not in protected else (c, c, 1.0)
+        for i, c in enumerate(text)
+    ]
+
+
+def _weighted_distance(reference: str, prediction: str) -> float:
+    """独立求加权最短编辑路径，避免沿用严格对齐导致替换与插删选择错误。"""
+    if reference == prediction:
+        return 0.0
+    target = _units(prediction)
+    previous = [0.0]
+    for _, _, gap in target:
+        previous.append(previous[-1] + gap)
+    for left, a, deletion in _units(reference):
+        current = [previous[0] + deletion]
+        for j, (right, b, insertion) in enumerate(target, 1):
+            cost = 1.0
+            if left == right:
+                cost = 0.0
+            elif deletion == insertion == 0.5:
+                if a == b:
+                    cost = 0.0
+                elif a + b in (",、", "、,"):
+                    cost = 0.25
+                elif a + b in (".。", "。."):
+                    cost = 0.5
+            current.append(min(previous[j - 1] + cost, previous[j] + deletion, current[-1] + insertion))
+        previous = current
+    return previous[-1]
+
+
+def score(reference: str, prediction: str, *, handwriting: bool = True) -> dict:
+    """严格 CER 与加权 CER 共用去空白后的原始参考字符数。"""
     reference, prediction = normalize(reference), normalize(prediction)
     if not reference:
         raise ValueError("参考序列不能为空")
-    distance, substitutions, deletions, insertions = _alignment(reference, prediction)
-    return {
+    distance, substitutions, deletions, insertions, punct = _alignment(reference, prediction)
+    metrics = {
         "edits": distance,
         "substitutions": substitutions,
         "deletions": deletions,
@@ -48,4 +100,29 @@ def score(reference: str, prediction: str) -> dict:
         "sequence_cer": distance / len(reference),
         "normalized_edit_distance": distance / max(len(reference), len(prediction)),
         "exact_match": reference == prediction,
+    }
+    if handwriting:
+        weighted = _weighted_distance(reference, prediction)
+        count = sum(char in _PUNCTUATION for char in reference)
+        metrics.update(
+            weighted_edits=weighted,
+            weighted_cer=weighted / len(reference),
+            punctuation_edits=punct,
+            reference_punctuation=count,
+            punctuation_error_rate=punct / count if count else None,
+        )
+    return metrics
+
+
+def handwriting_summary(rows: list[dict]) -> dict:
+    """全体样本先累计编辑数再取比率，保留无标点行中的误插入。"""
+    weighted = sum(row["weighted_edits"] for row in rows)
+    punctuation = sum(row["reference_punctuation"] for row in rows)
+    errors = sum(row["punctuation_edits"] for row in rows)
+    return {
+        "weighted_edits": weighted,
+        "weighted_cer": weighted / sum(row["reference_chars"] for row in rows),
+        "reference_punctuation": punctuation,
+        "punctuation_edits": errors,
+        "punctuation_error_rate": errors / punctuation if punctuation else None,
     }

@@ -16,6 +16,22 @@ from ocrmd_utils import get_logger
 logger = get_logger("cli.benchmark")
 
 
+def print_summary(summary: dict) -> None:
+    """展示严格评分和适用于当前任务的辅助指标。"""
+    print(
+        f"样本数：{summary['samples']}；严格 CER：{summary['sequence_cer']:.4%}；"
+        f"完全匹配率：{summary['exact_match_rate']:.2%}；平均归一化编辑距离："
+        f"{summary['mean_normalized_edit_distance']:.4f}；完整完成率：{summary['completion_rate']:.1%}"
+    )
+    if "weighted_cer" in summary:
+        rate = summary["punctuation_error_rate"]
+        punctuation = f"{rate:.2%}" if rate is not None else "无参考标点"
+        print(
+            f"加权 CER：{summary['weighted_cer']:.4%}；标点错误率：{punctuation}"
+            f"（{summary['punctuation_edits']} 次编辑，{summary['reference_punctuation']} 个参考标点）"
+        )
+
+
 def run(args: argparse.Namespace) -> int:
     """0 表示所有样本完整完成，3 表示存在失败或部分结果，1 表示运行失败。"""
     if args.baseline == (args.model is not None):
@@ -59,11 +75,9 @@ def run(args: argparse.Namespace) -> int:
         logger.warning("评测已中断；已有记录保留在 %s", output)
         return 130
     summary = report["summary"]
-    print(
-        f"样本数：{summary['samples']}；CER：{summary['sequence_cer']:.4%}；"
-        f"完全匹配率：{summary['exact_match_rate']:.2%}；平均归一化编辑距离："
-        f"{summary['mean_normalized_edit_distance']:.4f}；完整完成率：{summary['completion_rate']:.1%}"
-    )
+    print_summary(summary)
+    if args.compare_to and "weighted_cer" in summary and "weighted_cer_delta" not in report["comparison"]:
+        print("对照报告缺少同版本加权评分，仅比较严格指标。可用 rescore 重算对照报告。")
     print(f"项目字符序列指标。报告：{output / 'report.json'}")
     return 0 if summary["complete"] == summary["samples"] else 3
 

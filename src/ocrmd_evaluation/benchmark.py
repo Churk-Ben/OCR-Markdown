@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ocrmd_evaluation.dataset import EvaluationError, load_samples
-from ocrmd_evaluation.metrics import normalize, score
+from ocrmd_evaluation.metrics import HANDWRITING_VERSION, handwriting_summary, normalize, score
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, ModelSpec, infer
 from ocrmd_inference.hybrid_backend import HybridGenerator
 from ocrmd_inference.tasks import MARKDOWN_TASKS, output_extension, project_prompt_path
@@ -139,6 +139,9 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
         "results": [],
         "summary": None,
     }
+    if plain_text:
+        report["handwriting_version"] = HANDWRITING_VERSION
+    compare_weighted = plain_text and comparison and comparison.get("handwriting_version") == HANDWRITING_VERSION
     _save(output, report)
     generator = generator or (HybridGenerator() if hybrid else TransformersGenerator())
     errors = output / "errors.jsonl"
@@ -168,9 +171,12 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
                 prediction = (run_output / f"output.{extension}").read_text(encoding="utf-8")
             except (InferenceError, OSError) as exc:
                 row.update(status="failed", finish_reason="error", error=str(exc))
-            row.update(score(sample.reference, prediction))
+            row.update(score(sample.reference, prediction, handwriting=plain_text))
             if comparison:
-                row["edits_delta"] = row["edits"] - comparison["results"][index]["edits"]
+                other = comparison["results"][index]
+                row["edits_delta"] = row["edits"] - other["edits"]
+                if compare_weighted:
+                    row["weighted_edits_delta"] = row["weighted_edits"] - other["weighted_edits"]
             report["results"].append(row)
             reference_path = output / "references" / f"{index:05d}.{extension}"
             reference_path.parent.mkdir(exist_ok=True)
@@ -197,6 +203,8 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
             "exact_match_rate": sum(row["exact_match"] for row in rows) / count,
         }
         report["summary"]["completion_rate"] = report["summary"]["complete"] / count
+        if plain_text:
+            report["summary"].update(handwriting_summary(rows))
         if comparison:
             report["comparison"] = {
                 "report": str(options.compare_to.resolve()),
@@ -208,6 +216,18 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
                 "mean_normalized_edit_distance_delta": report["summary"]["mean_normalized_edit_distance"]
                 - comparison["summary"]["mean_normalized_edit_distance"],
             }
+            if compare_weighted:
+                current, previous = report["summary"], comparison["summary"]
+                report["comparison"].update(
+                    weighted_improved=sum(row["weighted_edits_delta"] < 0 for row in rows),
+                    weighted_regressed=sum(row["weighted_edits_delta"] > 0 for row in rows),
+                    weighted_cer_delta=current["weighted_cer"] - previous["weighted_cer"],
+                    punctuation_error_rate_delta=(
+                        current["punctuation_error_rate"] - previous["punctuation_error_rate"]
+                        if current["reference_punctuation"]
+                        else None
+                    ),
+                )
         report["status"] = "complete"
     except (Exception, KeyboardInterrupt) as exc:
         report["status"] = "interrupted" if isinstance(exc, KeyboardInterrupt) else "failed"

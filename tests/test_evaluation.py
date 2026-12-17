@@ -44,6 +44,8 @@ def test_failed_pages_count_and_comparison_requires_identical_protocol(benchmark
     summary = report["summary"]
     assert (summary["samples"], summary["complete"], summary["partial"], summary["failed"]) == (3, 1, 1, 1)
     assert summary["sequence_cer"] == summary["mean_normalized_edit_distance"] == 0.5
+    assert summary["weighted_cer"] == 0.5
+    assert summary["punctuation_error_rate"] is None
     assert (summary["substitutions"], summary["deletions"], summary["insertions"]) == (0, 6, 0)
     assert len((benchmark_options.output / "errors.jsonl").read_text().splitlines()) == 2
     assert summary["completion_rate"] == pytest.approx(1 / 3)
@@ -52,7 +54,8 @@ def test_failed_pages_count_and_comparison_requires_identical_protocol(benchmark
         output=benchmark_options.output.parent / "compare",
         compare_to=benchmark_options.output / "report.json",
     )
-    assert evaluate(compared, generator=generator)["comparison"]["sequence_cer_delta"] == 0
+    comparison = evaluate(compared, generator=generator)["comparison"]
+    assert comparison["sequence_cer_delta"] == comparison["weighted_cer_delta"] == 0
     mismatch = replace(compared, output=compared.output.parent / "mismatch", max_new_tokens=1)
     with pytest.raises(EvaluationError):
         evaluate(mismatch, generator=generator)
@@ -112,6 +115,20 @@ def test_sequence_metrics_preserve_insertions_and_markup():
     assert score("标题", "# 标题")["exact_match"] is False
 
 
+def test_handwriting_alignment_distinguishes_width_gaps_and_technical_symbols():
+    metrics = score("甲，乙、丙。", "甲,乙，丙.")
+    assert metrics["edits"] == metrics["punctuation_edits"] == 3
+    assert metrics["weighted_edits"] == 0.75
+    assert metrics["weighted_cer"] == 0.75 / 6
+    assert metrics["punctuation_error_rate"] == 1
+    assert not metrics["exact_match"]
+    assert score("甲，乙", "甲乙，")["weighted_edits"] == 1
+    assert score("，甲。", "")["weighted_edits"] == 2
+    assert score("甲", "，甲。")["weighted_edits"] == 1
+    for ref, pred in [("3.14", "314"), ("a,b", "a，b"), ("x>0", "x0"), ("`甲,乙`", "`甲，乙`"), ("甲", "，")]:
+        assert score(ref, pred)["weighted_edits"] == 1
+
+
 @pytest.mark.parametrize("markdown", [False, True])
 def test_benchmark_selects_dataset_and_output_by_task(benchmark_options, monkeypatch, markdown):
     from ocrmd.cli import main
@@ -147,6 +164,7 @@ def test_benchmark_selects_dataset_and_output_by_task(benchmark_options, monkeyp
     report = json.loads((benchmark_options.output / "report.json").read_text())
     assert report["summary"]["samples"] == (3 if markdown else 1)
     assert report["summary"]["edits"] == 0
+    assert ("weighted_cer" in report["summary"]) is not markdown
     assert report["protocol"]["task"] == ("notes-to-markdown-v1" if markdown else "plain_ocr")
     assert report["protocol"]["max_new_tokens"] == (4096 if markdown else 512)
     ext = "md" if markdown else "txt"
