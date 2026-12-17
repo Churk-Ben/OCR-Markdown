@@ -1,75 +1,85 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 482" width="1040" height="482" role="img" aria-labelledby="title desc">
-<title id="title">逐页排除后，微调带来的错误率降幅</title>
-<desc id="desc">每次排除一页并重算两种模型的总编辑数和分母。排除 p024 后整页 Markdown 错误率反而上升 1.68 个百分点。排除 p026 后行图加权错误率仅下降 0.11 个百分点。</desc>
+<title id="title">手写行识别  ·  排除同源行后的 CER 降幅</title>
+<desc id="desc">排除 p026 的 9 行后，严格 CER 降幅从 0.84 缩至 0.45 个百分点，加权 CER 降幅从 0.56 缩至 0.11 个百分点。</desc>
 <rect width="1040" height="482" fill="#f8fafb" rx="16"/>
 <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" fill="#172f42">
-<text x="32" y="42" fill="#112f42" font-size="26" text-anchor="start" font-weight="700">逐页排除后，微调带来的错误率降幅</text>
-<text x="32" y="76" fill="#476173" font-size="17" text-anchor="start" font-weight="400">基座 CER 减去微调 CER，单位为百分点。正值表示改善，负值表示退步。</text>
+<text x="32" y="42" fill="#112f42" font-size="26" text-anchor="start" font-weight="700">手写行识别  ·  排除同源行后的 CER 降幅</text>
+<text x="32" y="76" fill="#476173" font-size="17" text-anchor="start" font-weight="400">两列均为基座 CER 减去第一阶段 CER，单位为百分点。数值越大，微调收益越大。</text>
 <text x="31" y="124" fill="#284356" font-size="18" text-anchor="start" font-weight="700">计分范围</text>
-<text x="200" y="124" fill="#284356" font-size="18" text-anchor="start" font-weight="700">整页 Markdown · 严格 CER</text>
+<text x="200" y="124" fill="#284356" font-size="18" text-anchor="start" font-weight="700">文字行 · 严格 CER</text>
 <text x="624" y="124" fill="#284356" font-size="18" text-anchor="start" font-weight="700">文字行 · 加权 CER</text>
 <rect x="18" y="145" width="1004" height="42" rx="6" fill="#e1edf3"/>
-<text x="32" y="172" fill="#284356" font-size="17" text-anchor="start" font-weight="700">全部 5 页</text>
+<text x="32" y="172" fill="#284356" font-size="17" text-anchor="start" font-weight="700">全部 56 行</text>
 <text x="32" y="217" fill="#284356" font-size="17" text-anchor="start" font-weight="400">去掉 p022</text>
 <text x="32" y="262" fill="#284356" font-size="17" text-anchor="start" font-weight="400">去掉 p023</text>
 <text x="32" y="307" fill="#284356" font-size="17" text-anchor="start" font-weight="400">去掉 p024</text>
 <text x="32" y="352" fill="#284356" font-size="17" text-anchor="start" font-weight="400">去掉 p025</text>
 <text x="32" y="397" fill="#284356" font-size="17" text-anchor="start" font-weight="400">去掉 p026</text>
 <line x1="591" y1="106" x2="591" y2="435" stroke="#d6e0e5" stroke-width="1"/>
-<line x1="224.00" y1="145" x2="224.00" y2="412" stroke="#7693a3" stroke-width="1.5"/>
-<text x="224.00" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">0</text>
-<line x1="309.00" y1="145" x2="309.00" y2="412" stroke="#d4dfe4" stroke-width="1"/>
-<text x="309.00" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">5</text>
-<line x1="394.00" y1="145" x2="394.00" y2="412" stroke="#d4dfe4" stroke-width="1"/>
-<text x="394.00" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">10</text>
-<line x1="479.00" y1="145" x2="479.00" y2="412" stroke="#d4dfe4" stroke-width="1"/>
-<text x="479.00" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">15</text>
-<line x1="224" y1="166" x2="416.17" y2="166" stroke="#15496a" stroke-width="6"/>
-<circle cx="416.17" cy="166" r="6.5" fill="#15496a"/>
-<text x="428" y="172" fill="#15496a" font-size="17" text-anchor="start" font-weight="700">+11.30</text>
-<line x1="224" y1="211" x2="502.99" y2="211" stroke="#08796f" stroke-width="6"/>
-<circle cx="502.99" cy="211" r="6.5" fill="#08796f"/>
-<text x="515" y="217" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+16.41</text>
-<line x1="224" y1="256" x2="433.25" y2="256" stroke="#08796f" stroke-width="6"/>
-<circle cx="433.25" cy="256" r="6.5" fill="#08796f"/>
-<text x="445" y="262" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+12.31</text>
-<line x1="224" y1="301" x2="195.46" y2="301" stroke="#ad412a" stroke-width="6"/>
-<circle cx="195.46" cy="301" r="6.5" fill="#ad412a"/>
-<text x="235" y="307" fill="#ad412a" font-size="17" text-anchor="start" font-weight="700">−1.68</text>
-<line x1="224" y1="346" x2="472.15" y2="346" stroke="#08796f" stroke-width="6"/>
-<circle cx="472.15" cy="346" r="6.5" fill="#08796f"/>
-<text x="484" y="352" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+14.60</text>
-<line x1="224" y1="391" x2="456.82" y2="391" stroke="#08796f" stroke-width="6"/>
-<circle cx="456.82" cy="391" r="6.5" fill="#08796f"/>
-<text x="469" y="397" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+13.70</text>
-<line x1="642.00" y1="145" x2="642.00" y2="412" stroke="#7693a3" stroke-width="1.5"/>
-<text x="642.00" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">0</text>
-<line x1="718.40" y1="145" x2="718.40" y2="412" stroke="#d4dfe4" stroke-width="1"/>
-<text x="718.40" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">0.2</text>
-<line x1="794.80" y1="145" x2="794.80" y2="412" stroke="#d4dfe4" stroke-width="1"/>
-<text x="794.80" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">0.4</text>
-<line x1="871.20" y1="145" x2="871.20" y2="412" stroke="#d4dfe4" stroke-width="1"/>
-<text x="871.20" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">0.6</text>
-<line x1="947.60" y1="145" x2="947.60" y2="412" stroke="#d4dfe4" stroke-width="1"/>
-<text x="947.60" y="435" fill="#4c6676" font-size="15" text-anchor="middle" font-weight="400">0.8</text>
-<line x1="642" y1="166" x2="855.81" y2="166" stroke="#15496a" stroke-width="6"/>
-<circle cx="855.81" cy="166" r="6.5" fill="#15496a"/>
-<text x="868" y="172" fill="#15496a" font-size="17" text-anchor="start" font-weight="700">+0.56</text>
-<line x1="642" y1="211" x2="927.43" y2="211" stroke="#08796f" stroke-width="6"/>
-<circle cx="927.43" cy="211" r="6.5" fill="#08796f"/>
-<text x="939" y="217" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+0.75</text>
-<line x1="642" y1="256" x2="883.52" y2="256" stroke="#08796f" stroke-width="6"/>
-<circle cx="883.52" cy="256" r="6.5" fill="#08796f"/>
-<text x="896" y="262" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+0.63</text>
-<line x1="642" y1="301" x2="895.99" y2="301" stroke="#08796f" stroke-width="6"/>
-<circle cx="895.99" cy="301" r="6.5" fill="#08796f"/>
-<text x="908" y="307" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+0.66</text>
-<line x1="642" y1="346" x2="896.95" y2="346" stroke="#08796f" stroke-width="6"/>
-<circle cx="896.95" cy="346" r="6.5" fill="#08796f"/>
-<text x="909" y="352" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+0.67</text>
-<line x1="642" y1="391" x2="685.16" y2="391" stroke="#08796f" stroke-width="6"/>
-<circle cx="685.16" cy="391" r="6.5" fill="#08796f"/>
-<text x="697" y="397" fill="#08796f" font-size="17" text-anchor="start" font-weight="700">+0.11</text>
-<text x="32" y="467" fill="#476173" font-size="15" text-anchor="start" font-weight="400">两图横轴刻度不同。每次同时去掉该页的全部行图，按剩余参考字符数重新计算。</text>
+<line x1="200" y1="145" x2="200" y2="412" stroke="#7693a3" stroke-width="1"/>
+<text x="200" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0</text>
+<line x1="250" y1="145" x2="250" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="250" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.2</text>
+<line x1="300" y1="145" x2="300" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="300" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.4</text>
+<line x1="350" y1="145" x2="350" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="350" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.6</text>
+<line x1="400" y1="145" x2="400" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="400" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.8</text>
+<line x1="450" y1="145" x2="450" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="450" y="435" fill="#4c6676" font-size="15" text-anchor="middle">1</text>
+<line x1="500" y1="145" x2="500" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="500" y="435" fill="#4c6676" font-size="15" text-anchor="middle">1.2</text>
+<line x1="200" y1="166" x2="409.89" y2="166" stroke="#15496a" stroke-width="6"/>
+<circle cx="409.89" cy="166" r="6.5" fill="#15496a"/>
+<text x="422" y="172" fill="#15496a" font-size="17" font-weight="700">+0.84</text>
+<line x1="200" y1="211" x2="480.20" y2="211" stroke="#08796f" stroke-width="6"/>
+<circle cx="480.20" cy="211" r="6.5" fill="#08796f"/>
+<text x="492" y="217" fill="#08796f" font-size="17" font-weight="700">+1.12</text>
+<line x1="200" y1="256" x2="410.75" y2="256" stroke="#08796f" stroke-width="6"/>
+<circle cx="410.75" cy="256" r="6.5" fill="#08796f"/>
+<text x="423" y="262" fill="#08796f" font-size="17" font-weight="700">+0.84</text>
+<line x1="200" y1="301" x2="465.96" y2="301" stroke="#08796f" stroke-width="6"/>
+<circle cx="465.96" cy="301" r="6.5" fill="#08796f"/>
+<text x="478" y="307" fill="#08796f" font-size="17" font-weight="700">+1.06</text>
+<line x1="200" y1="346" x2="394.66" y2="346" stroke="#08796f" stroke-width="6"/>
+<circle cx="394.66" cy="346" r="6.5" fill="#08796f"/>
+<text x="407" y="352" fill="#08796f" font-size="17" font-weight="700">+0.78</text>
+<line x1="200" y1="391" x2="312.99" y2="391" stroke="#08796f" stroke-width="6"/>
+<circle cx="312.99" cy="391" r="6.5" fill="#08796f"/>
+<text x="325" y="397" fill="#08796f" font-size="17" font-weight="700">+0.45</text>
+<line x1="624" y1="145" x2="624" y2="412" stroke="#7693a3" stroke-width="1"/>
+<text x="624" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0</text>
+<line x1="674" y1="145" x2="674" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="674" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.2</text>
+<line x1="724" y1="145" x2="724" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="724" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.4</text>
+<line x1="774" y1="145" x2="774" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="774" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.6</text>
+<line x1="824" y1="145" x2="824" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="824" y="435" fill="#4c6676" font-size="15" text-anchor="middle">0.8</text>
+<line x1="874" y1="145" x2="874" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="874" y="435" fill="#4c6676" font-size="15" text-anchor="middle">1</text>
+<line x1="924" y1="145" x2="924" y2="412" stroke="#d4dfe4" stroke-width="1"/>
+<text x="924" y="435" fill="#4c6676" font-size="15" text-anchor="middle">1.2</text>
+<line x1="624" y1="166" x2="763.93" y2="166" stroke="#15496a" stroke-width="6"/>
+<circle cx="763.93" cy="166" r="6.5" fill="#15496a"/>
+<text x="776" y="172" fill="#15496a" font-size="17" font-weight="700">+0.56</text>
+<line x1="624" y1="211" x2="810.80" y2="211" stroke="#08796f" stroke-width="6"/>
+<circle cx="810.80" cy="211" r="6.5" fill="#08796f"/>
+<text x="823" y="217" fill="#08796f" font-size="17" font-weight="700">+0.75</text>
+<line x1="624" y1="256" x2="782.06" y2="256" stroke="#08796f" stroke-width="6"/>
+<circle cx="782.06" cy="256" r="6.5" fill="#08796f"/>
+<text x="794" y="262" fill="#08796f" font-size="17" font-weight="700">+0.63</text>
+<line x1="624" y1="301" x2="790.22" y2="301" stroke="#08796f" stroke-width="6"/>
+<circle cx="790.22" cy="301" r="6.5" fill="#08796f"/>
+<text x="802" y="307" fill="#08796f" font-size="17" font-weight="700">+0.66</text>
+<line x1="624" y1="346" x2="790.85" y2="346" stroke="#08796f" stroke-width="6"/>
+<circle cx="790.85" cy="346" r="6.5" fill="#08796f"/>
+<text x="803" y="352" fill="#08796f" font-size="17" font-weight="700">+0.67</text>
+<line x1="624" y1="391" x2="652.25" y2="391" stroke="#08796f" stroke-width="6"/>
+<circle cx="652.25" cy="391" r="6.5" fill="#08796f"/>
+<text x="664" y="397" fill="#08796f" font-size="17" font-weight="700">+0.11</text>
+<text x="32" y="467" fill="#476173" font-size="15">每次排除一张照片的所有行图，按剩余参考字符数重算。参考文本为 AI 初稿。</text>
 </g>
 </svg>
