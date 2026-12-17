@@ -114,14 +114,33 @@ def score(reference: str, prediction: str, *, handwriting: bool = True) -> dict:
     return metrics
 
 
-def handwriting_summary(rows: list[dict]) -> dict:
-    """全体样本先累计编辑数再取比率，保留无标点行中的误插入。"""
+def summarize(rows: list[dict]) -> dict:
+    """在线评测与离线重算共用全局分母，保留无标点行中的误插入。"""
+    count = len(rows)
+    totals = {
+        key: sum(row[key] for row in rows)
+        for key in ("edits", "reference_chars", "substitutions", "deletions", "insertions")
+    }
+    summary = {
+        **totals,
+        "samples": count,
+        "complete": sum(row["status"] == "complete" for row in rows),
+        "partial": sum(row["status"] == "partial" for row in rows),
+        "failed": sum(row["status"] == "failed" for row in rows),
+        "sequence_cer": totals["edits"] / totals["reference_chars"],
+        "mean_normalized_edit_distance": sum(row["normalized_edit_distance"] for row in rows) / count,
+        "exact_match_rate": sum(row["exact_match"] for row in rows) / count,
+    }
+    summary["completion_rate"] = summary["complete"] / count
+    if "weighted_edits" not in rows[0]:
+        return summary
     weighted = sum(row["weighted_edits"] for row in rows)
     punctuation = sum(row["reference_punctuation"] for row in rows)
     errors = sum(row["punctuation_edits"] for row in rows)
     return {
+        **summary,
         "weighted_edits": weighted,
-        "weighted_cer": weighted / sum(row["reference_chars"] for row in rows),
+        "weighted_cer": weighted / totals["reference_chars"],
         "reference_punctuation": punctuation,
         "punctuation_edits": errors,
         "punctuation_error_rate": errors / punctuation if punctuation else None,

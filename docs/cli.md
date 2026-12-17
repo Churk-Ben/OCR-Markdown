@@ -18,6 +18,7 @@ uv run --no-sync ocrmd prepare --help
 uv run --no-sync ocrmd train --help
 uv run --no-sync ocrmd infer --help
 uv run --no-sync ocrmd benchmark --help
+uv run --no-sync ocrmd rescore --help
 ```
 
 安装后也可激活环境运行 `ocrmd`，或使用 `python -m ocrmd`。全局版本选项为 `-v/--version`，各子命令均支持 `-h/--help`。相对路径基于当前执行目录；使用别处的资源时显式传入 `--workspace`。
@@ -281,6 +282,17 @@ uv run --no-sync ocrmd benchmark --baseline --task "笔记转 Markdown" --datase
 版本 `handwriting-punctuation-v1` 在去空白后分别检查参考和预测。成对反引号或美元符号包围的片段、紧跟 ASCII 字母数字或下划线的单层圆括号、数字前的小数点以及 ASCII 字母数字或下划线之间的逗号、顿号、点号、句号、冒号和分号，均严格计分。例如 `3.14` 漏点和 `a,b` 改为 `a，b` 各计 1。规则无法识别全部代码和公式，技术内容请同时查看严格 CER。
 
 标点错误率按严格对齐中涉及上述标点的编辑次数除以参考标点总数，每次替换至多计一次。分母为零时记录 `null`，误插入仍计入全局编辑数。该指标可能超过 100%。报告以独立字段 `handwriting_version` 标识规则，保留原有严格协议指纹。`--compare-to` 仅在双方加权版本一致时额外给出加权编辑数差、加权 CER 差、加权改善和退步行数、标点错误率差。
+
+### 4.5 rescore：离线重算文字识别报告
+
+```bash
+uv run --no-sync ocrmd rescore .ocrmd/benchmarks/casia-base/report.json
+uv run --no-sync ocrmd rescore .ocrmd/benchmarks/casia-base/report.json -o .ocrmd/benchmarks/casia-base-weighted.json
+```
+
+输入为已完成的文字识别原始报告，保留同目录的 `references/` 和 `samples/`。重算读取已保存的参考与预测，核对协议指纹、参考哈希和严格编辑计数，无需加载模型或重新推理。失败样本仍按空预测计分，截断样本使用已保存的部分输出。旧报告没有预测文件哈希，严格计数相同无法保证文件内容完全相同。
+
+省略 `-o` 时仅打印汇总。指定输出时写入新的 JSON 文件，拒绝覆盖。该文件包含当前版本的逐样本分数和汇总，可用于 `benchmark --compare-to`。不会复制推理产物或沿用旧模型差值。再次重算请使用原始报告。
 
 ## 5. train：手写行 LoRA 监督微调
 

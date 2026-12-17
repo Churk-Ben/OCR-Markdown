@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ocrmd_evaluation.dataset import EvaluationError, load_samples
-from ocrmd_evaluation.metrics import HANDWRITING_VERSION, handwriting_summary, normalize, score
+from ocrmd_evaluation.metrics import HANDWRITING_VERSION, normalize, score, summarize
 from ocrmd_inference import DEFAULT_TASK, TASKS, InferenceError, InferenceOptions, ModelSpec, infer
 from ocrmd_inference.hybrid_backend import HybridGenerator
 from ocrmd_inference.tasks import MARKDOWN_TASKS, output_extension, project_prompt_path
@@ -187,24 +187,7 @@ def evaluate(options: BenchmarkOptions, *, generator=None) -> dict:
                     stream.write(json.dumps(error, ensure_ascii=False) + "\n")
             _save(output, report)
         rows = report["results"]
-        count = len(rows)
-        totals = {
-            key: sum(row[key] for row in rows)
-            for key in ("edits", "reference_chars", "substitutions", "deletions", "insertions")
-        }
-        report["summary"] = {
-            **totals,
-            "samples": count,
-            "complete": sum(row["status"] == "complete" for row in rows),
-            "partial": sum(row["status"] == "partial" for row in rows),
-            "failed": sum(row["status"] == "failed" for row in rows),
-            "sequence_cer": totals["edits"] / totals["reference_chars"],
-            "mean_normalized_edit_distance": sum(row["normalized_edit_distance"] for row in rows) / count,
-            "exact_match_rate": sum(row["exact_match"] for row in rows) / count,
-        }
-        report["summary"]["completion_rate"] = report["summary"]["complete"] / count
-        if plain_text:
-            report["summary"].update(handwriting_summary(rows))
+        report["summary"] = summarize(rows)
         if comparison:
             report["comparison"] = {
                 "report": str(options.compare_to.resolve()),

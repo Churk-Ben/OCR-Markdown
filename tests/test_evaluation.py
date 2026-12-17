@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from ocrmd_evaluation import BenchmarkOptions, EvaluationError, evaluate, load_samples
+from ocrmd_evaluation import BenchmarkOptions, EvaluationError, evaluate, load_samples, rescore
 from ocrmd_evaluation.metrics import score
 from ocrmd_inference import ModelSpec, pipeline
 
@@ -49,6 +49,7 @@ def test_failed_pages_count_and_comparison_requires_identical_protocol(benchmark
     assert (summary["substitutions"], summary["deletions"], summary["insertions"]) == (0, 6, 0)
     assert len((benchmark_options.output / "errors.jsonl").read_text().splitlines()) == 2
     assert summary["completion_rate"] == pytest.approx(1 / 3)
+    assert rescore(benchmark_options.output / "report.json")["summary"] == summary
     compared = replace(
         benchmark_options,
         output=benchmark_options.output.parent / "compare",
@@ -127,6 +128,36 @@ def test_handwriting_alignment_distinguishes_width_gaps_and_technical_symbols():
     assert score("甲", "，甲。")["weighted_edits"] == 1
     for ref, pred in [("3.14", "314"), ("a,b", "a，b"), ("x>0", "x0"), ("`甲,乙`", "`甲，乙`"), ("甲", "，")]:
         assert score(ref, pred)["weighted_edits"] == 1
+
+
+def test_rescore_legacy_report_with_mixed_punctuation(benchmark_options):
+    root = benchmark_options.output.parent
+    (root / "0.md").write_text("甲，乙", encoding="utf-8")
+    predictions = iter(["甲,乙", "abcd。", "abcd"])
+
+    def generator(*args):
+        return next(predictions), {"finish_reason": "eos", "timings_seconds": {}}
+
+    report = evaluate(benchmark_options, generator=generator)
+    assert report["summary"]["weighted_cer"] == 0.5 / 11
+    assert report["summary"]["punctuation_error_rate"] == 2
+    original = report["summary"].copy()
+    del report["handwriting_version"]
+    for row in [report["summary"], *report["results"]]:
+        for key in (
+            "weighted_edits",
+            "weighted_cer",
+            "reference_punctuation",
+            "punctuation_edits",
+            "punctuation_error_rate",
+        ):
+            del row[key]
+    legacy = benchmark_options.output / "report.json"
+    legacy.write_text(json.dumps(report), encoding="utf-8")
+    assert rescore(legacy)["summary"] == original
+    (benchmark_options.output / "references/00000.txt").write_text("甲,乙", encoding="utf-8")
+    with pytest.raises(EvaluationError):
+        rescore(legacy)
 
 
 @pytest.mark.parametrize("markdown", [False, True])
