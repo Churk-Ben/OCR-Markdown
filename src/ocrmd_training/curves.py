@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from ocrmd_utils import replace_atomic
+
 
 def _panel(x: int, y: int, title: str, color: str, points: list[tuple[int, float]], steps: int, unit="") -> str:
     parts = [
@@ -52,4 +54,4 @@ def write_curves(output: Path, state: dict) -> None:
     parts.append(_panel(548, 76, "验证字符错误率 CER", "#007f6c", cer, steps, "%"))
     temporary = output / "curves.svg.tmp"
     temporary.write_text("\n".join(parts) + "\n</svg>\n", encoding="utf-8")
-    temporary.replace(output / "curves.svg")
+    replace_atomic(temporary, output / "curves.svg")

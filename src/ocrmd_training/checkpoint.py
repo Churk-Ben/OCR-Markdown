@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 
 from ocrmd_training import HYBRID_PARAMETERS, PARAMETERS
+from ocrmd_utils import replace_atomic
 
 
 def save_snapshot(output: Path, state: dict, trainable: dict, optimizer, scheduler) -> None:
@@ -25,7 +26,7 @@ def save_snapshot(output: Path, state: dict, trainable: dict, optimizer, schedul
     }
     temporary = output / "resume.pt.tmp"
     torch.save(payload, temporary)
-    temporary.replace(output / "resume.pt")
+    replace_atomic(temporary, output / "resume.pt")
     state["saved_step"] = state["step"]
 
 
@@ -84,7 +85,7 @@ def restore_snapshot(output: Path, current: dict, trainable: dict, optimizer, sc
     saved["resumed_from"] = saved["step"]
     temporary = output / "steps.jsonl.tmp"
     temporary.write_text(snapshot["metrics"], encoding="utf-8")
-    temporary.replace(output / "steps.jsonl")
+    replace_atomic(temporary, output / "steps.jsonl")
     current.update(saved)
 
 
