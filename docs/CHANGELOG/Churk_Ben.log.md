@@ -2,6 +2,12 @@
 
 ## 2026-12-18
 
+### 支持从 LoRA 适配器独立恢复完整模型
+
+- 增加 `ocrmd merge` 与 `ocrmd_training.merge_adapter`，复用原训练导出的 CPU float32 合并路径，支持显式本地基座或资源锁基座，拒绝覆盖已有目录。适配器配置提供 revision 时，默认资源锁基座必须匹配；需要 `training` 依赖。
+- 从 `checkpoint-1800` 实际恢复模型到 `.ocrmd/submission-build/restored-from-adapter`，权重、配置、生成配置与聊天模板的 SHA-256 均与原 `casia-sft/merged` 一致，权重指纹为 `0c6aa8d2b0c2bad34eff463e19d03f7fddbcd52f7eadeaca1a71052190995bab`。重复输出目录返回失败且保留原件；训练和 CLI 的 6 项既有测试通过，未新增覆盖测试。
+- 合并命令只负责恢复已有适配器，不重新训练。未在全新系统安装环境或对其他基座版本验证。
+
 ### 验收第 2 轮合并模型并补齐课程报告正文
 
 - 在 RTX 5070 上重载 `.ocrmd/training/casia-sft/merged`，按原 `567b0d02e4` 协议评测全部 800 条 CASIA 验证行，输出位于 `.ocrmd/benchmarks/final-merged-validation-800-20261218/`。19,857 个参考字符产生 238 次编辑（替换 176、删除 31、插入 31），严格 CER 1.1986%、加权 CER 1.1482%，整行匹配 681/800，失败与截断均为零。

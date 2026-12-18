@@ -102,3 +102,17 @@ def train(options: TrainOptions | HybridOptions, *, resume: bool = False) -> dic
         from ocrmd_training.trainer import run
 
     return run(options, resume=resume)
+
+
+def merge_adapter(base: Path, adapter: Path, output: Path) -> None:
+    """从本地基座及 LoRA 参数恢复完整推理模型，拒绝覆盖已有目录。"""
+    base, adapter, output = (path.expanduser().resolve() for path in (base, adapter, output))
+    if output.exists():
+        raise ValueError(f"输出目录已存在：{output}")
+    for name in ("adapter_config.json", "adapter_model.safetensors"):
+        if not (adapter / name).is_file():
+            raise ValueError(f"适配器文件缺失：{adapter / name}")
+    from ocrmd_training.model import export_merged
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    export_merged(base, adapter, output)

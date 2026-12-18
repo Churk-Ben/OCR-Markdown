@@ -387,6 +387,19 @@ uv run --no-sync python -m ocrmd benchmark --model .ocrmd/training/hybrid-demo/c
 - 每轮保存完整的 `checkpoint-<步数>/`，内含 `config.json`、`tokenizer.json` 和 `model.safetensors`。按验证 CER 选择最佳目录，见 `training.json` 的 `best_checkpoint`。训练中断后用 `ocrmd train --resume 训练目录` 继续，程序自动识别架构。
 - 验证、推理和评测使用 Transformer 贪心解码，仅支持无提示词的文字识别。固定行高，不使用 OvisOCR3 的像素预算。`--max-new-tokens` 最多生效 128 步。未生成结束符时，非空预测按截断计分。可在 Python 中另用 `HybridOCR.predict_ctc` 检查辅助头。
 
+### 5.5 从 LoRA 适配器恢复完整模型
+
+只分发适配器时，接收者需准备相同版本的基座和 `training` 依赖。`merge` 在 CPU 上以 float32 重载基座、合并适配器并保存推理所需的处理器、分词器和提示词，不重新训练。
+
+```powershell
+uv sync --locked --extra training
+uv run --no-sync ocrmd sync --resources ovisocr3 --revision ovisocr3=5b252386ba615bd464a5a26597560eaba87dae5c
+uv run --no-sync ocrmd merge --adapter path/to/adapter -o .ocrmd/models/restored
+uv run --no-sync ocrmd infer sample.png --model .ocrmd/models/restored --device cuda
+```
+
+`--adapter` 和 `-o/--output` 必填；基座默认从 `--workspace`（默认 `.ocrmd`）的资源锁读取，也可通过 `--base DIR` 显式指定。输出目录必须不存在。CPU 合并仍需要足够内存与磁盘空间，输出完整权重的大小不会因分发的是 LoRA 而缩小。推理和批量评测的 `--model` 继续接受完整模型目录，不直接接受适配器目录。
+
 ## 6. 退出码与常见处理
 
 | 退出码 | 含义 |
