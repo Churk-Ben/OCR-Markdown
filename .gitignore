@@ -10,3 +10,4 @@ dist/
 tmp/
 logs/
 .DS_Store
+/review/

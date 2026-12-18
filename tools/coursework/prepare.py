@@ -55,17 +55,23 @@ def copy_report(source: Path, target: Path) -> None:
 
 def make_review(output: Path) -> None:
     """生成独立转录页面，确认状态只能由使用者操作产生。"""
-    source = output / "data/notes/lines/test"
+    relative = "data/notes/full-test" if (output / "data/notes/full-test").exists() else "data/notes/lines/test"
+    source = output / relative
     rows = [json.loads(line) for line in (source / "samples.jsonl").read_text(encoding="utf-8").splitlines()]
     for row in rows:
         row["image_sha256"] = digest(source / row["image"])
-        row["image"] = "data/notes/lines/test/" + row["image"]
+        row["ai_draft"] = (source / row["reference"]).read_text(encoding="utf-8")
+        row["image"] = relative + "/" + row["image"]
         row["page"] = f"data/notes-original/test/images/{row['source_page']}.jpg"
+        if (source / "coverage").exists():
+            row["coverage"] = f"{relative}/coverage/{row['source_page']}.jpg"
         row.pop("reference")
     template = (ROOT / "tools/coursework/review.html").read_text(encoding="utf-8")
     payload = json.dumps(rows, ensure_ascii=False).replace("<", "\\u003c")
-    template = template.replace("__ROWS__", payload).replace(
-        "__FINGERPRINT__", json.dumps(hashlib.sha256(payload.encode()).hexdigest())
+    template = (
+        template.replace("__ROWS__", payload)
+        .replace("__COUNT__", str(len(rows)))
+        .replace("__FINGERPRINT__", json.dumps(hashlib.sha256(payload.encode()).hexdigest()))
     )
     (output / "review-notes.html").write_text(template, encoding="utf-8")
 
@@ -140,7 +146,14 @@ def compare_export(workspace: Path, final_report: Path) -> dict:
     }
 
 
-def build(output: Path, final_report: Path) -> None:
+def build(
+    output: Path,
+    final_report: Path,
+    *,
+    include_merged: bool = False,
+    include_casia: bool = False,
+    notes_test: Path | None = None,
+) -> None:
     workspace = ROOT / ".ocrmd"
     verification = compare_export(workspace, final_report)
     output.mkdir(parents=True, exist_ok=False)
@@ -152,9 +165,11 @@ def build(output: Path, final_report: Path) -> None:
     for name in sorted(set(files)):
         if name and Path(name).name != ".DS_Store" and (ROOT / name).is_file():
             copy_file(ROOT / name, output / "source" / name)
-    print("复制最终模型及固定数据集", flush=True)
-    copy_tree(workspace / "training/casia-sft/merged", output / "model")
-    copy_tree(workspace / f"hf/Teklia/CASIA-HWDB2-line/{DATA_REVISION}", output / "data/casia")
+    print("复制适配器、实验数据与记录", flush=True)
+    if include_merged:
+        copy_tree(workspace / "training/casia-sft/merged", output / "model")
+    if include_casia:
+        copy_tree(workspace / f"hf/Teklia/CASIA-HWDB2-line/{DATA_REVISION}", output / "data/casia")
     copy_tree(workspace / "prepared/casia", output / "data/casia-prepared")
     for name in ("lines", "reviewed-v2", "pilot-v1"):
         copy_tree(workspace / "prepared/notes-v0.2" / name, output / "data/notes" / name)
@@ -176,6 +191,13 @@ def build(output: Path, final_report: Path) -> None:
     ]
     for relative in reports:
         copy_report(workspace / relative, output / "evidence" / relative)
+    if notes_test:
+        copy_tree(notes_test, output / "data/notes/full-test")
+        for variant in ("base", "merged"):
+            copy_report(
+                workspace / f"benchmarks/{notes_test.name}-{variant}",
+                output / f"evidence/benchmarks/notes-full-{variant}",
+            )
     copy_report(final_report.parent, output / "evidence/final-merged-validation-800")
     for run in ("casia-sft", "notes-v02-pilot-v1", "hybrid-casia-30e-20261217", "hybrid-overfit32-20261217"):
         for path in (workspace / "training" / run).iterdir():
@@ -183,6 +205,22 @@ def build(output: Path, final_report: Path) -> None:
                 copy_file(path, output / "evidence/training" / run / path.name)
     for name in ("adapter_config.json", "adapter_model.safetensors"):
         copy_file(workspace / "training/casia-sft/checkpoint-1800" / name, output / "adapter" / name)
+    config_path = output / "adapter/adapter_config.json"
+    config = read_json(config_path)
+    config.update(base_model_name_or_path="ATH-MaaS/OvisOCR3", revision=BASE_REVISION)
+    write_json(config_path, config)
+    write_json(
+        output / "adapter/restore.json",
+        {
+            "base_model": "ATH-MaaS/OvisOCR3",
+            "revision": BASE_REVISION,
+            "merge_dtype": "float32",
+            "adapter_weight_sha256": digest(output / "adapter/adapter_model.safetensors"),
+            "expected_merged_weight_sha256": digest(workspace / "training/casia-sft/merged/model.safetensors"),
+            "command": "uv run --no-sync python -m ocrmd merge --adapter ../adapter -o ../model",
+            "requires": "主交付包源码与 training 依赖；先按固定 revision 同步基座。",
+        },
+    )
     write_json(output / "export-verification.json", verification)
     write_json(
         output / "delivery.json",
@@ -193,8 +231,11 @@ def build(output: Path, final_report: Path) -> None:
             "model_base_revision": BASE_REVISION,
             "dataset_revision": DATA_REVISION,
             "checkpoint": "casia-sft/checkpoint-1800",
+            "includes_merged": include_merged,
+            "includes_casia_images": include_casia,
+            "notes_test_samples": read_json(notes_test / "audit.json")["samples"] if notes_test else 56,
             "notes_test_reference_status": "ai_draft",
-            "scope": "完整最终模型推理、主要对照报告离线复算；历史其他模型需按记录重新训练或获取。",
+            "scope": "适配器与固定基座恢复最终模型、主要对照报告离线复算；省略的公开资源按固定版本下载。",
             "original_absolute_paths": "evidence 内原始路径仅为来源记录；重算使用随报告保存的相对路径。",
         },
     )
@@ -223,6 +264,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="新的交付目录；已有目录仅允许校验或压缩")
     parser.add_argument("--validation-report", type=Path, help="最终合并模型的完整 800 行报告")
+    parser.add_argument("--include-merged", action="store_true", help="附带完整合并权重；默认仅提交适配器")
+    parser.add_argument("--include-casia", action="store_true", help="附带 CASIA 图片；默认按固定版本下载")
+    parser.add_argument(
+        "--notes-test",
+        type=Path,
+        default=ROOT / ".ocrmd/prepared/notes-v02-full-test-v2",
+        help="按五页完整盘点的裁行目录，附带同名基座与合并模型评测",
+    )
     parser.add_argument("--verify", action="store_true", help="仅校验交付目录")
     parser.add_argument("--zip", action="store_true", help="校验后压缩已有交付目录")
     args = parser.parse_args()
@@ -239,7 +288,13 @@ def main() -> None:
     else:
         if args.validation_report is None:
             parser.error("构建需要 --validation-report")
-        build(output, args.validation_report.resolve())
+        build(
+            output,
+            args.validation_report.resolve(),
+            include_merged=args.include_merged,
+            include_casia=args.include_casia,
+            notes_test=args.notes_test,
+        )
 
 
 if __name__ == "__main__":
