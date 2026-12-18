@@ -1,0 +1,118 @@
+\section{Results}\label{sec:results}
+\subsection{The two-head model memorized lines without learning to read new ones}
+After 27,000 updates, mean joint training loss fell from 5.7841 in the first epoch to 2.1559 in the last. Free generation told a different story. The best autoregressive checkpoint, at epoch one, returned just two distinct strings across 800 validation lines. One string occurred 764 times. No line matched exactly, and CER was 98.27\%. The best CTC checkpoint, at epoch 24, reached 98.90\% CER. It returned 570 empty strings and only punctuation for the other 230 lines.
+
+We ran two diagnostics to separate failure to fit the labels from failure to use visual evidence. First, we trained a fresh model on 32 distinct lines and rebuilt the vocabulary for that subset. By step 600 both heads reproduced all 32 transcripts. When the same images were replaced with blank canvases of the original dimensions, the autoregressive decoder still matched four lines. After shuffling the pixel columns it matched 13. The CTC head matched none in either control (Figure~\ref{fig:hybrid}). Preserved width or residual image statistics could help identify a memorized example; the controls do not isolate a single cue.
+
+\paperfigure{hybrid}{Exact transcript matches out of 32 training lines in a separate memorization run. Panel (a) shows only the four logged checkpoints. Panel (b) preserves the input dimensions while the columns are shuffled or the image is blanked. These are training-set diagnostics, not held-out accuracy.}{fig:hybrid}
+
+Second, we returned to the full training run and supplied the epoch-30 decoder with the correct character prefix at every position on 256 sampled training lines. It predicted 6,064 of 6,437 character positions correctly with the image and 5,972 with a blank image of the same size. At the first character, where the decoder has no preceding text to exploit, it was correct on only 11 of the 256 original images. This gap explains why teacher-forced accuracy was a poor guide to free generation. We stopped training this model and retained it as a diagnostic comparison. Its performance cannot establish that one architecture is intrinsically superior: the pretrained system also has a different vocabulary, training history and decoder.
+
+\subsection{Validation favored the second LoRA checkpoint}
+On CASIA, the unmodified model made 1,095 edits and matched 609 lines. Most of the change came in the first 900 updates. Epoch two removed a further 13 edits and added three exact matches. Epoch three reached the lowest training loss but made 35 more validation edits than epoch two and lost ten exact matches (Table~\ref{tab:epochs}). We selected step 1,800. The same checkpoint would have won under the secondary score. There is one run at each epoch, so the 13-edit difference between epochs one and two should not be read as evidence of a universally optimal schedule.
+
+\begin{table}[!htbp]\centering
+\papertable{OvisOCR3 on the same 800 CASIA validation lines. Loss is the mean of the 900 logged update losses within each epoch. The validation scores refer to the adapters before export.}{tab:epochs}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Model & Step & Loss & Edits & Strict CER & Weighted CER & Exact lines \\
+\midrule
+Base & 0 & --- & 1,095 & 5.5144\% & 5.2677\% & 609 \\
+Epoch 1 & 900 & 0.0530 & 244 & 1.2288\% & 1.1696\% & 677 \\
+\textbf{Epoch 2} & 1,800 & 0.0202 & \textbf{231} & \textbf{1.1633\%} & \textbf{1.1117\%} & \textbf{680} \\
+Epoch 3 & 2,700 & 0.0079 & 266 & 1.3396\% & 1.2917\% & 670 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\paperfigure{learning}{Training loss continued to fall after validation CER reached its minimum. Each point represents an epoch, not an interpolated training log. Panel (b) uses a magnified vertical scale to distinguish the three adapted checkpoints. Shading marks the selected epoch.}{fig:learning}
+
+\subsection{A small set of long predictions accounts for much of the gain}
+The best adapter reduced strict CER by 4.35 percentage points, or 78.9\% relative to the base. Exact line match rose from 76.125\% to 85.000\%. The difference between these summaries becomes clearer when we inspect the paired counts. On 115 lines the adapter made fewer edits, on 646 it tied and on 39 it made more. Of the lines that changed exact-match status, 93 went from wrong to correct and 22 went the other way. The net gain of 71 exact lines is therefore compatible with many individual regressions.
+
+Insertions fell from 806 to 30, deletions from 67 to 31 and substitutions from 222 to 170. The 776 fewer insertions explain 89.8\% of the 864-edit reduction. Substitutions now account for 170 of the remaining 231 edits. An experiment aimed at the next large source of error should therefore examine character confusions rather than assume that further suppression of long outputs will help.
+
+\lead{Do a few extreme lines explain everything?}
+On 43 erroneous lines the original output contained an internal newline. Whitespace itself is free under Equation~\eqref{eq:cer}; additional text is not. These 43 lines alone accounted for 612 base edits and 22 adapter edits, or 590 of the 864 net edits removed. Inspection of the original crops during evaluation found fragments of neighboring lines near the edges. Reading beyond the target line is one plausible explanation, although a newline alone cannot identify the cause.
+
+When we exclude the same 43 images from both runs, 18,692 reference characters remain. The base made 483 edits (2.58\% CER) and the adapter made 209 (1.12\%). Thus the advantage persists on the other 757 lines, but at a smaller magnitude. We defined the subset after seeing the base errors. Its purpose is to locate the change, not to produce a replacement benchmark.
+
+\section{Transfer to handwritten lecture notes}\label{sec:notes}
+\subsection{The error profile changes}
+The five holdout pages contain 56 crops and 1,072 scored characters. Against the draft transcripts, the base model made 29 edits and the merged first-stage model made 20. Strict CER fell from 2.71\% to 1.87\%; weighted CER fell from 2.24\% to 1.68\%. The base and merged models both matched 38 lines, four newly matched after adaptation, one stopped matching, and 13 still differed from the draft. Counting edits rather than exact matches, nine lines improved, 44 tied and three worsened.
+
+\begin{table}[!htbp]\centering
+\papertable{Notebook results by source photograph. Each pair gives base / merged model results. The drafts are fixed within each pair. The page identifiers refer to the original photographs, not independent writers.}{tab:pages}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrr@{}}
+\toprule
+Page & Topic & Lines & Characters & Strict edits & Weighted edits & Exact lines \\
+\midrule
+p022 & AI vocabulary & 20 & 269 & 9 / 9 & 8 / 8 & 14 / 16 \\
+p023 & AI vocabulary & 9 & 123 & 2 / 1 & 0.5 / 0.5 & 8 / 8 \\
+p024 & Machine learning & 10 & 320 & 3 / 2 & 3 / 2 & 8 / 8 \\
+p025 & Machine learning & 8 & 173 & 5 / 3 & 2.5 / 2.5 & 5 / 5 \\
+p026 & Machine learning & 9 & 187 & 10 / 5 & 10 / 5 & 4 / 5 \\
+\midrule
+Total & & 56 & 1,072 & 29 / 20 & 24 / 18 & 39 / 42 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+The notebook images offered little scope for the improvement seen on CASIA: the base made only two insertions. After adaptation it made three. Substitutions dropped from 22 to 14 and deletions from five to three. On p022 the number of exact matches rose by two even though the total edit count did not change. The model corrected some short errors while making other lines worse. Concrete excerpts in Table~\ref{tab:cases} show why a claim about better recognition of all characters would be premature.
+
+\begin{table}[!htbp]\centering
+\papertable{Selected prediction excerpts. Shared context and whitespace are omitted. The drafts are unverified.}{tab:cases}
+\begin{tabularx}{\linewidth}{@{}l l l l X@{}}
+\toprule
+Line & Draft & Base & Adapted & Observation \\
+\midrule
+p026-01 & \code{K-Means} & \code{k-means} & \code{K-Means} & Both capitals restored.\\
+p026-05 & \code{2D/3DSpace} & \code{2d/3dspace} & \code{2D/3Dspace} & Both Ds restored; S still lowercase.\\
+p022-20 & \code{infinity}$\infty$ & \code{infinity} & \code{infinity}$\infty$ & Symbol recovered.\\
+p025-05 & \code{6.DecisionTree} & \code{6.DecisionTree} & \code{b.DecisionTree} & A digit becomes a letter.\\
+p022-14 & \code{OOD} & \code{00D} & \code{00D}$\surd$ & Zeros remain; a mark is added.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{How much depends on capitalization and one source page?}
+We lowercased ASCII letters in the references and predictions, leaving all 1,072 character positions intact. Strict edits changed from 29 versus 20 to 22 versus 19. Weighted edits became 17 for both models. Four lines explain the shift: p024-09, p025-04, p026-01 and p026-05. Equal totals mask different mistakes; our primary score retains case because it matters for identifiers.
+
+Lines on a page share lighting, handwriting and subject matter. We therefore removed each page in turn and recomputed CER. Both scores still favored adaptation, but p026 supplied five of the six weighted edits saved. Without it, the gap shrank from 0.56 to 0.11 percentage points: 14 versus 13 edits on 885 characters (Figure~\ref{fig:sensitivity}). Five pages cannot establish transfer to new writers.
+
+\paperfigure{sensitivity}{Each row gives the difference in pooled CER after omitting one page from both runs. Positive values favor adaptation. The bottom row highlights p026. The rows are not independent folds.}{fig:sensitivity}
+
+\subsection{Changing only the reference can change the interpretation}
+The first 136 development crops underwent separate image and text review. Of 102 human-confirmed records, 70 could be matched to earlier predictions by the SHA-256 digest of the crop. The other 32 images had changed, so reusing their old predictions would have confounded cropping and labeling. We rescored the 70 unchanged images with both the old and reviewed transcripts. Thirteen reference strings differed. Table~\ref{tab:review} shows the effect with the model outputs held constant.
+
+\begin{table}[!htbp]\centering
+\papertable{Same 70 development images and predictions, different references. Each score pair is base / adapted. The number of scored reference characters changes when the reference is corrected.}{tab:review}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Reference version & Characters & Strict CER & Weighted CER & Exact lines \\
+\midrule
+Initial AI draft & 941 & 7.33\% / 7.12\% & 5.05\% / 5.71\% & 32 / 33 \\
+Human-reviewed & 938 & 5.65\% / 5.22\% & 3.22\% / 3.89\% & 40 / 40 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+The adapted model's strict edit count changed from 67 to 49 without a single new prediction. On the reviewed references it beat the base by four strict edits (53 versus 49), yet one line, p008-05, contributed a six-edit improvement. Across the other 69 lines it made two more edits. Weighting punctuation favored the base, with 30.25 versus 36.50 edits. The reference audit tells us why small improvements deserve inspection. It cannot replace a human-reviewed holdout because these are development examples.
+
+\subsection{A second adaptation changed punctuation, not the words}
+We initialized a new rank-16 adapter on the merged first-stage model. The pilot mixed 73 development lines with 73 CASIA training lines and held out 33 notebook lines from five other development pages. Thirty additional development candidates were set aside. The pilot ran for one epoch at an initial learning rate of $3\times10^{-5}$, with 19 updates and 5.49\,GiB peak allocated training memory. We compared the reloaded models on the same 417 reference characters.
+
+Strict edits fell from 30 to 26 (7.19\% to 6.24\% CER), and exact matches rose from 18 to 19. The weighted cost changed by only half an edit, from 18.25 to 17.75. Of the 33 raw outputs, 22 did not change, seven changed only in whitespace and four changed punctuation. After removing the affected marks and whitespace, the remaining text was identical for every pair. A fixed 32-line CASIA check also produced identical predictions before and after the pilot, with six edits on 691 characters. This small check cannot rule out regression elsewhere. We did not promote the second model.
+
+\section{Discussion}\label{sec:discussion}
+A model could reduce insertions simply by stopping too early. If it did so at the expense of target characters, we would expect more deletions. Instead, CASIA deletions fell from 67 to 31 while insertions fell from 806 to 30. This argues against a simple trade of one error type for another at the corpus level. The 39 lines that regressed still merit individual inspection for premature stopping.
+
+A controlled follow-up could test the neighboring-line hypothesis by annotating edge fragments before inference, then scoring both models on paired original and boundary-masked crops. A larger improvement for the base after masking would support the hypothesis. If gains persist on clean crops, a change in stopping behavior or another mechanism would merit investigation. The present edit counts alone cannot decide between them.
+
+\begin{samepage}
+\lead{A stronger test on notebooks.}
+The next priority is independent annotation. Reviewers should transcribe the original images without seeing either prediction, mark illegible characters and resolve disagreements under a fixed rule. Because these five holdout pages have already informed our analysis, a confirmatory comparison should include new writers and unseen passages. We would report results by writer, preserve technical capitalization and separate errors in Chinese characters, digits, letters and symbols. Our inputs were cropped lines. The scores do not measure page segmentation or Markdown reconstruction.
+\par\end{samepage}
+
+\section{Conclusion}
+We select the epoch-two OvisOCR3 adapter for the current line-recognition task. It removed 864 validation edits relative to the base, but only 88 of that net reduction came from substitutions and deletions combined. On lecture notes, a nine-edit difference against draft references narrowed to three after ignoring case. Those two findings point to different next steps: test boundary handling on CASIA and verify the references on new notebook pages before claiming broader transfer.

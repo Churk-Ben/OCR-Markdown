@@ -1,0 +1,43 @@
+\section{Reproduction details}\label{app:protocol}
+\subsection{Model and data versions}
+Table~\ref{tab:protocol} records the identifiers needed to distinguish the measured runs. The project snapshot is \href{https://github.com/Churk-Ben/OCR-Markdown/tree/40e6b77e36dc4d5873d877d6f92fd4deabe2ba26}{\code{40e6b77}}; the experimental records cover work through \code{264668e}. Table entries for files and revisions give identifier prefixes. The source package includes the full training and validation manifest digests in \code{data/split\_audit.json}. Both matched when we rebuilt the grouped partition from local images and labels.
+
+\begin{table}[!htbp]\centering
+\papertable{Configuration of the main comparison. Token limits refer to generated output and differ from the training sequence limit. Protocol identifiers are shared within each comparison.}{tab:protocol}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Item & Setting \\
+\midrule
+Base model and dataset & OvisOCR3 \code{5b252386ba61}; CASIA-HWDB2-line \code{2974a15ceab0} \\
+Training software & PyTorch 2.11.0+cu130, Transformers 5.10.1, PEFT 0.22.0 \\
+First-stage settings & Seed 42, 3 epochs, 2,700 steps, maximum sequence length 2,048, gradient norm clipped to 1.0 \\
+Image processing & 200,704 to 8,294,400 pixels for OvisOCR3 \\
+Generation & \code{plain\_ocr} prompt; greedy decoding with thinking disabled \\
+CASIA validation & 512 tokens; protocol \code{567b0d02e4} \\
+Notebook holdout & 128 tokens; protocol \code{0f7b0a2e4b} \\
+Pilot notebook validation & 512 tokens; protocol \code{3836e38c30} \\
+Scoring & Strict CER for selection; \code{handwriting-punctuation-v1} for the secondary alignment \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Rebuilding the comparisons}
+The following commands run from the OCR-Markdown repository root in a fresh CUDA environment with the requested resources available. The synchronization step requires access to the model and data under their respective terms. The final command is an additional export check to perform, not the source of the adapter scores in Table~\ref{tab:epochs}. Use new output directories for a repeat run.
+
+\begingroup\small
+\begin{verbatim}
+uv sync --locked --extra training
+uv run --no-sync ocrmd sync --resources ovisocr3 casia
+uv run --no-sync ocrmd prepare --seed 42 --validation-ratio 0.1
+uv run --no-sync ocrmd benchmark --baseline --device cuda \
+  --validation .ocrmd/prepared/casia -o .ocrmd/benchmarks/val-base
+uv run --no-sync ocrmd train --config configs/casia-lora.toml \
+  --device cuda -o .ocrmd/training/casia-sft
+uv run --no-sync ocrmd benchmark --device cuda \
+  --model .ocrmd/training/casia-sft/merged --validation .ocrmd/prepared/casia \
+  --compare-to .ocrmd/benchmarks/val-base/report.json -o .ocrmd/benchmarks/val-export
+\end{verbatim}
+\endgroup
+
+\lead{What the included data can reproduce.}
+The supplied Python code regenerates all six figures from aggregate counts without downloading a model. The split audit uses Python's seeded sampling of indices in sorted image-path order, with seeds 0 through 99. It requires the local dataset and prepared manifests. The bundle contains neither personal notebook images nor model weights or individual prediction files. Rechecking the crops, re-aligning output strings and verifying the case-folding comparison require the original records. The later plan to use 98 reviewed notebook lines plus 98 CASIA lines is distinct from the 146-line pilot; no score in this paper is attributed to that plan.

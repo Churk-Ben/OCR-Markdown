@@ -1,0 +1,46 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage{preprint}
+
+% Edit the following four lines before submission. For several authors, use
+% \author{First Name \qquad Second Name \qquad Third Name}.
+\newcommand{\teamname}{OCR-Markdown Project Team}
+\author{\teamname}
+\affiliation{Artificial Intelligence Course Project}
+\date{December 18, 2026}
+
+\title{Fine-Tuning OvisOCR3 for Handwritten Chinese:\\
+       Fewer Insertions and the Limits of Transfer}
+\hypersetup{
+  pdftitle={Fine-Tuning OvisOCR3 for Handwritten Chinese: Fewer Insertions and the Limits of Transfer},
+  pdfauthor={\teamname},
+  pdfsubject={An error analysis of Chinese handwritten line recognition},
+  pdfkeywords={handwriting recognition, OvisOCR3, LoRA, CASIA, character error rate}}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+A model can lower its character error rate by producing less unwanted text, even when it still confuses similar characters. We adapted OvisOCR3 to 7,200 handwritten Chinese lines from CASIA by training 4.03 million low-rank parameters. On 800 validation lines grouped to limit text overlap, character error rate fell from 5.51\% to 1.16\%. Fewer insertions accounted for 776 of the 864 edits saved. On 56 lines from five notebook photographs, exact matches rose from 39 to 42 against AI-generated draft transcripts. Ignoring English letter case eliminated the difference in punctuation-weighted edits. A second round of adaptation changed only whitespace and punctuation on 33 separate validation lines. We retain the first adapter. The results support better control of excess output on CASIA, but leave generalization to new writers unproven.
+\end{abstract}
+
+\section{Introduction}
+A recognizer can copy every word in a line correctly and still receive a large penalty if it continues into a neighboring line. In a lecture notebook, a smaller mistake can also matter: \code{K-Means} and \code{k-means} convey the same idea but only one may match the handwriting. The first error suggests a problem with line boundaries; the second calls for a closer look at letter case.
+
+We ask for a plain-text transcript of one cropped line, preserving numbers, punctuation and even legible spelling mistakes. We trained a two-head recognizer from scratch and adapted OvisOCR3~\cite{ovis} using low-rank adaptation (LoRA)~\cite{lora}. Our main comparison holds the input and decoding protocol fixed and changes only the OvisOCR3 weights.
+
+We audit repeated text across data splits, decompose errors by edit type and check whether the gains transfer to lecture notes. Figure~\ref{fig:errors} previews the central difference between the two collections.
+
+\paperfigure{errors}{Edit counts before and after adaptation. Fewer insertions account for most of the change on CASIA. On the notebook lines, substitutions fall while insertions rise by one. The panels use different count scales.}{fig:errors}
+
+\input{methods}
+\input{results}
+
+\begingroup
+\small
+\bibliographystyle{unsrt}
+\bibliography{references}
+\endgroup
+
+\clearpage
+\appendix
+\input{appendix}
+\end{document}

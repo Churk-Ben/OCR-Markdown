@@ -1,0 +1,36 @@
+{
+  "record": "OCR-Markdown, 40e6b77, reports/2026-12-17-ocr-evaluation.md",
+  "casia": {
+    "lines": 800, "chars": 19857,
+    "epoch_columns": ["step", "mean_training_loss", "edits", "weighted_CER_percent", "exact_lines"],
+    "epochs": [[0, null, 1095, 5.2677, 609], [900, 0.0530, 244, 1.1696, 677], [1800, 0.0202, 231, 1.1117, 680], [2700, 0.0079, 266, 1.2917, 670]],
+    "edit_columns": ["substitutions", "deletions", "insertions"],
+    "edits_before_after": [[222, 67, 806], [170, 31, 30]],
+    "paired_improved_tied_worse": [115, 646, 39],
+    "newline_subset": {"lines": 43, "edits_before_after": [612, 22], "other_chars": 18692, "other_edits": [483, 209]}
+  },
+  "notes": {
+    "lines": 56, "chars": 1072,
+    "edits_before_after": [[22, 5, 2], [14, 3, 3]],
+    "page_columns": ["id", "lines", "chars", "base_edits", "merged_edits", "base_weighted", "merged_weighted", "base_exact", "merged_exact"],
+    "pages": [
+      ["p022", 20, 269, 9, 9, 8, 8, 14, 16],
+      ["p023", 9, 123, 2, 1, 0.5, 0.5, 8, 8],
+      ["p024", 10, 320, 3, 2, 3, 2, 8, 8],
+      ["p025", 8, 173, 5, 3, 2.5, 2.5, 5, 5],
+      ["p026", 9, 187, 10, 5, 10, 5, 4, 5]
+    ],
+    "case_folded_columns": ["strict_base", "strict_merged", "weighted_base", "weighted_merged", "exact_base", "exact_merged"],
+    "case_folded": [22, 19, 17, 17, 41, 43],
+    "paired_improved_tied_worse": [9, 44, 3],
+    "reviewed": {"lines": 70, "chars": 938, "edits": [53, 49], "weighted": [30.25, 36.5], "exact": [40, 40]},
+    "pilot": {"lines": 33, "chars": 417, "edits": [30, 26], "weighted": [18.25, 17.75], "exact": [18, 19], "unchanged_space_punctuation": [22, 7, 4]}
+  },
+  "memorization": {
+    "record": "docs/CHANGELOG/Churk_Ben.log.md, 2026-12-17, 32-line diagnostic",
+    "lines": 32, "updates": [256, 400, 500, 600],
+    "autoregressive": [11, 31, 32, 32], "ctc": [0, 0, 10, 32],
+    "controls": ["Intact", "Shuffled", "Blank"],
+    "autoregressive_controls": [32, 13, 4], "ctc_controls": [32, 0, 0]
+  }
+}

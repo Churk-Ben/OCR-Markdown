@@ -1,0 +1,71 @@
+% A self-contained, single-column preprint layout. No submission status is implied.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{preprint}[2026/12/18 OCR-Markdown article layout]
+\RequirePackage[T1]{fontenc}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage{lmodern}
+\renewcommand{\rmdefault}{ptm}
+\RequirePackage[scaled=0.92]{helvet}
+\RequirePackage[letterpaper,textwidth=6.4in,top=0.95in,bottom=0.94in,
+                headheight=13pt,headsep=13pt,footskip=30pt]{geometry}
+\RequirePackage{amsmath,amssymb,graphicx,booktabs,tabularx,xcolor}
+\definecolor{link}{HTML}{185968}
+\RequirePackage[colorlinks=true,linkcolor=link,citecolor=link,urlcolor=link,
+                bookmarksnumbered=true,pdfdisplaydoctitle=true]{hyperref}
+\urlstyle{same}
+\setlength{\parindent}{1.12em}
+\setlength{\parskip}{.8pt plus .4pt}
+\setlength{\floatsep}{11pt plus 3pt minus 2pt}
+\setlength{\textfloatsep}{13pt plus 3pt minus 2pt}
+\setlength{\intextsep}{12pt plus 3pt minus 2pt}
+\setlength{\abovecaptionskip}{5pt}
+\setlength{\belowcaptionskip}{0pt}
+\setlength{\emergencystretch}{1.8em}
+\renewcommand{\topfraction}{.89}
+\renewcommand{\bottomfraction}{.8}
+\renewcommand{\textfraction}{.1}
+\renewcommand{\floatpagefraction}{.72}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\clubpenalty=10000 \widowpenalty=10000 \displaywidowpenalty=10000
+\raggedbottom
+\newcommand{\shorttitle}{Handwritten Chinese Line Recognition with OvisOCR3}
+\newcommand{\affiliation}[1]{\gdef\@affiliation{#1}}
+\def\ps@paper{%
+  \def\@oddhead{\vbox{\hbox to\textwidth{\footnotesize\itshape\shorttitle\hfil\normalfont\footnotesize\textsc{Preprint}}\vskip3.5pt\hrule height .35pt}}%
+  \let\@evenhead\@oddhead
+  \def\@oddfoot{\hfil\small\thepage\hfil}\let\@evenfoot\@oddfoot}
+\pagestyle{paper}
+\renewcommand{\maketitle}{%
+  \thispagestyle{plain}\par\noindent\rule[.4ex]{\linewidth}{1.9pt}\par\vspace{3pt}
+  \begingroup\centering
+    {\fontsize{20}{23}\selectfont\bfseries\@title\par}
+    \vskip 6pt\hrule height .7pt\vskip 13pt
+    {\large\bfseries\@author\par}\vskip 2pt
+    {\normalsize\@affiliation\par}\vskip 5pt
+    {\small\@date\par}
+  \endgroup\par}
+\renewenvironment{abstract}{%
+  \vskip 12pt\centerline{\textbf{\textsc{Abstract}}}\vspace{3pt}
+  \begin{list}{}{\setlength{\leftmargin}{.32in}\setlength{\rightmargin}{.32in}%
+    \setlength{\topsep}{1pt}\setlength{\parsep}{0pt}}\item[]\small\ignorespaces}
+  {\end{list}\par}
+\renewcommand\section{\@startsection{section}{1}{0pt}{-2.3ex plus -.5ex minus -.15ex}
+                                   {1ex plus .2ex}{\normalfont\Large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{0pt}{-1.95ex plus -.4ex minus -.15ex}
+                                      {.75ex plus .2ex}{\normalfont\large\bfseries}}
+\long\def\@makecaption#1#2{%
+  \vskip\abovecaptionskip\begingroup\small
+    \sbox\@tempboxa{\textbf{#1.} #2}%
+    \ifdim\wd\@tempboxa>\hsize \noindent\textbf{#1.} #2\par
+    \else\global\@minipagefalse\hb@xt@\hsize{\hfil\box\@tempboxa\hfil}\fi
+  \endgroup\vskip\belowcaptionskip}
+\newcommand{\papertable}[2]{\caption{#1}\label{#2}\vspace{5pt}\small\renewcommand{\arraystretch}{1.11}}
+\newcommand{\paperfigure}[3]{%
+  \begin{figure}[!htbp]\centering
+  \includegraphics[width=\linewidth]{figures/#1.pdf}
+  \caption{#2}\label{#3}\end{figure}}
+\newcommand{\lead}[1]{\par\smallskip\noindent\textbf{#1}\enspace\ignorespaces}
+\newcommand{\code}[1]{\texttt{#1}}
+\endinput
