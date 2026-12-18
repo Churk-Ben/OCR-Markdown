@@ -1,0 +1,155 @@
+{
+  "protocol_sha256": "567b0d02e4568ae59073e665402d198b6a1f121a8e0014d8d36ed2b7aac4307c",
+  "model": {
+    "path": ".ocrmd/training/casia-sft/merged",
+    "repo_id": "local",
+    "revision": "sha256:6feee71444f3c8bb5bef52cec07501fc033997bf09c8f7aa93da9643c9e3ad28"
+  },
+  "adapter_summary": {
+    "edits": 231,
+    "reference_chars": 19857,
+    "substitutions": 170,
+    "deletions": 31,
+    "insertions": 30,
+    "samples": 800,
+    "complete": 800,
+    "partial": 0,
+    "failed": 0,
+    "sequence_cer": 0.011633177217102282,
+    "mean_normalized_edit_distance": 0.012541753894938328,
+    "exact_match_rate": 0.85,
+    "completion_rate": 1.0
+  },
+  "summary": {
+    "edits": 238,
+    "reference_chars": 19857,
+    "substitutions": 176,
+    "deletions": 31,
+    "insertions": 31,
+    "samples": 800,
+    "complete": 800,
+    "partial": 0,
+    "failed": 0,
+    "sequence_cer": 0.011985697738832653,
+    "mean_normalized_edit_distance": 0.012820329190623819,
+    "exact_match_rate": 0.85125,
+    "completion_rate": 1.0,
+    "weighted_edits": 228.0,
+    "weighted_cer": 0.011482096993503551,
+    "reference_punctuation": 1531,
+    "punctuation_edits": 30,
+    "punctuation_error_rate": 0.019595035924232528
+  },
+  "raw_output_changed": [
+    "images/train/001100.png",
+    "images/train/002708.png",
+    "images/train/002760.png",
+    "images/train/004807.png",
+    "images/train/005335.png",
+    "images/train/005435.png",
+    "images/train/005455.png",
+    "images/train/005636.png",
+    "images/train/005783.png",
+    "images/train/006320.png",
+    "images/train/006376.png",
+    "images/train/006700.png",
+    "images/train/006703.png",
+    "images/train/007422.png"
+  ],
+  "strict_score_or_status_changed": [
+    "images/train/001100.png",
+    "images/train/002708.png",
+    "images/train/002760.png",
+    "images/train/004807.png",
+    "images/train/005335.png",
+    "images/train/005435.png",
+    "images/train/005455.png",
+    "images/train/005783.png",
+    "images/train/006320.png",
+    "images/train/006376.png",
+    "images/train/006700.png",
+    "images/train/006703.png",
+    "images/train/007422.png"
+  ],
+  "differences": [
+    {
+      "name": "images/train/001100.png",
+      "adapter_edits": 1,
+      "merged_edits": 0,
+      "edits_delta": -1
+    },
+    {
+      "name": "images/train/002708.png",
+      "adapter_edits": 1,
+      "merged_edits": 0,
+      "edits_delta": -1
+    },
+    {
+      "name": "images/train/002760.png",
+      "adapter_edits": 1,
+      "merged_edits": 0,
+      "edits_delta": -1
+    },
+    {
+      "name": "images/train/004807.png",
+      "adapter_edits": 0,
+      "merged_edits": 2,
+      "edits_delta": 2
+    },
+    {
+      "name": "images/train/005335.png",
+      "adapter_edits": 1,
+      "merged_edits": 0,
+      "edits_delta": -1
+    },
+    {
+      "name": "images/train/005435.png",
+      "adapter_edits": 4,
+      "merged_edits": 5,
+      "edits_delta": 1
+    },
+    {
+      "name": "images/train/005455.png",
+      "adapter_edits": 5,
+      "merged_edits": 10,
+      "edits_delta": 5
+    },
+    {
+      "name": "images/train/005783.png",
+      "adapter_edits": 0,
+      "merged_edits": 1,
+      "edits_delta": 1
+    },
+    {
+      "name": "images/train/006320.png",
+      "adapter_edits": 3,
+      "merged_edits": 3,
+      "edits_delta": 0
+    },
+    {
+      "name": "images/train/006376.png",
+      "adapter_edits": 0,
+      "merged_edits": 1,
+      "edits_delta": 1
+    },
+    {
+      "name": "images/train/006700.png",
+      "adapter_edits": 6,
+      "merged_edits": 4,
+      "edits_delta": -2
+    },
+    {
+      "name": "images/train/006703.png",
+      "adapter_edits": 3,
+      "merged_edits": 7,
+      "edits_delta": 4
+    },
+    {
+      "name": "images/train/007422.png",
+      "adapter_edits": 2,
+      "merged_edits": 1,
+      "edits_delta": -1
+    }
+  ],
+  "date": "2026-12-18"
+}

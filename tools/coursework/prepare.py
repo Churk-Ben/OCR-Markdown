@@ -200,7 +200,8 @@ def build(output: Path, final_report: Path) -> None:
     )
     make_review(output)
     make_gallery(output)
-    copy_file(ROOT / "docs/coursework-delivery.md", output / "使用说明.md")
+    guide = (ROOT / "docs/coursework-delivery.md").read_text(encoding="utf-8")
+    (output / "使用说明.md").write_text(guide.replace("../reports/", "source/reports/"), encoding="utf-8")
     print("计算交付文件 SHA-256", flush=True)
     paths = sorted(path for path in output.rglob("*") if path.is_file())
     hashes = {path.relative_to(output).as_posix(): digest(path) for path in paths}
