@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手写行测试稿核验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#183a35;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1100px;margin:auto;padding:28px}header,nav,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}section{background:white;border:1px solid #d5dfda;border-radius:12px;padding:24px;margin:20px 0}button,select{font:inherit;padding:8px 14px;border:1px solid #b9ccc3;border-radius:6px;background:white;cursor:pointer}button.primary{background:#176b54;color:white}button:disabled{opacity:.4}img{display:block;max-width:100%;max-height:400px;margin:24px auto}textarea{width:100%;min-height:120px;padding:12px;font:20px/1.8 system-ui;border:1px solid #b9ccc3;border-radius:6px}small{color:#536e64}a{color:#176b54}#status{margin-left:auto}#notice{color:#915509}
+</style>
+<main><header><h1>手写行测试稿核验</h1><button id="export">导出校对记录</button></header>
+<p>共 56 行，来自留出的 5 张笔记照片。请按原图转录，保留大小写、数字、标点及可辨认的笔误；无法确定或裁切不完整的内容请搁置。本页不展示模型预测或 AI 参考稿。</p>
+<nav><select id="filter" aria-label="筛选"><option value="all">全部</option><option value="pending">待确认</option><option value="user_confirmed">已确认</option><option value="uncertain">已搁置</option></select><select id="pick" aria-label="样本"></select><span id="count"></span></nav>
+<section id="card"><nav><strong id="name"></strong><a id="page" target="_blank" rel="noopener">查看原始整页</a><span id="status"></span></nav><a id="zoom" target="_blank" rel="noopener"><img id="image" alt="原始手写行图"></a><small id="bbox"></small><p><label for="text">人工转录</label></p><textarea id="text" spellcheck="false"></textarea><div class="actions"><button id="confirm" class="primary">确认并继续</button><button id="uncertain">搁置并继续</button><button id="prev">上一条</button><button id="next">下一条</button></div></section>
+<p id="notice">记录保存在当前浏览器，请导出 JSONL 文件留存。导出不修改原始参考、预测或分数。</p></main>
+<script>
+const rows=__ROWS__, $=id=>document.getElementById(id), storageKey='ocrmd-holdout-blind-'+__FINGERPRINT__;
+const labels={pending:'待确认',user_confirmed:'已确认',uncertain:'已搁置'};
+let state={},list=[],index=0;
+try{state=JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{}
+const saved=r=>state[r.sample_id]?.image_sha256===r.image_sha256?state[r.sample_id]:{text:'',review_status:'pending'};
+function count(){$('count').textContent=`已确认 ${rows.filter(r=>saved(r).review_status==='user_confirmed').length} / ${rows.length}`}
+function persist(status){const r=list[index];if(!r)return;state[r.sample_id]={text:$('text').value,review_status:status,image_sha256:r.image_sha256};try{localStorage.setItem(storageKey,JSON.stringify(state))}catch{$('notice').textContent='浏览器无法保存，请在关闭前导出记录。'}count();$('status').textContent=labels[status]}
+function show(i){index=i;count();const r=list[i];$('card').hidden=!r;if(!r)return;const s=saved(r);$('pick').value=i;$('name').textContent=r.sample_id;$('status').textContent=labels[s.review_status];$('image').src=r.image;$('zoom').href=r.image;$('page').href=r.page;$('bbox').textContent='原页裁框（左、上、右、下）：'+r.bbox_xyxy.join(', ');$('text').value=s.text;$('prev').disabled=i===0;$('next').disabled=i===list.length-1}
+function rebuild(id){list=rows.filter(r=>$('filter').value==='all'||saved(r).review_status===$('filter').value);$('pick').replaceChildren(...list.map((r,i)=>new Option(r.sample_id,i)));show(Math.max(0,list.findIndex(r=>r.sample_id===id)))}
+$('filter').onchange=()=>rebuild();$('pick').onchange=()=>show(Number($('pick').value));$('prev').onclick=()=>show(index-1);$('next').onclick=()=>show(index+1);$('text').oninput=()=>persist('pending');
+function advance(status){if(status==='user_confirmed'&&!$('text').value.trim()){alert('请填写转录，或选择搁置。');return}const id=(list[index+1]||list[index]).sample_id;persist(status);rebuild(id)}
+$('confirm').onclick=()=>advance('user_confirmed');$('uncertain').onclick=()=>advance('uncertain');
+$('export').onclick=()=>{const text=rows.map(r=>JSON.stringify({sample_id:r.sample_id,split:'test',source_hash:r.source_hash,bbox_xyxy:r.bbox_xyxy,image_sha256:r.image_sha256,original_reference_sha256:r.reference_sha256,text:saved(r).text,review_status:saved(r).review_status})).join('\n')+'\n';const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type:'application/x-ndjson'}));a.href=url;a.download='notes-test-human-review.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+rebuild();
+</script></html>
