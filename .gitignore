@@ -9,3 +9,4 @@ dist/
 .idea/
 tmp/
 logs/
+.DS_Store
