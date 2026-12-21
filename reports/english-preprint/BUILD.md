@@ -1,21 +1,23 @@
-# Fine-Tuning OvisOCR3 for Handwritten Chinese
+# Chinese Handwritten Text Line Recognition
 
-This is a single-column LaTeX preprint for an artificial intelligence course project. It does not claim an arXiv submission or identifier. The PDF can be built without the OCR code, a GPU, Python, or access to private data.
+This A4 course report compiles from the included TeX, bibliography and six vector figures. The main document is `main.tex`.
 
 ## Compile and edit
 
-* **Overleaf:** choose **New Project → Upload Project** and upload the source ZIP. Set `main.tex` as the main document and select **pdfLaTeX**. The pre-rendered vector graphics are included. The distribution ZIP also contains `main.bbl` for TeX services that do not run BibTeX.
-* **Author information:** edit `\teamname`, `\author`, `\affiliation` and `\date` near the start of `main.tex`. The generic team byline avoids guessing student names, IDs, or a university. Use `\qquad` between names in the author line. Keep `\teamname` plain text so the PDF metadata remains readable.
-* **Local build:** in this directory, run the following with a recent TeX Live installation (tested with pdfTeX and BibTeX from TeX Live 2026).
+Select **XeLaTeX** in Overleaf. Use the same engine for local builds with TeX Live and Fandol installed. Tectonic with BibTeX support is another option.
 
-```sh
-pdflatex -halt-on-error main.tex
-bibtex main
-pdflatex -halt-on-error main.tex
-pdflatex -halt-on-error main.tex
-```
+    xelatex -halt-on-error main.tex
+    bibtex main
+    xelatex -halt-on-error main.tex
+    xelatex -halt-on-error main.tex
 
-`main.tex` contains the title, abstract and introduction. The other sections live in `methods.tex`, `results.tex` and `appendix.tex`. Formatting is local to `preprint.sty`. Citation metadata and links are in `references.bib`. No system fonts, shell escape, or remote image links are required.
+The repository builds a shared copy without personal identifiers. Individual archives include a local student.tex file. Keep it outside the public repository. It selects the name, ID and one first-person statement from contributions.tex. The three choices are \trainingContribution, \reviewContribution and \dataContribution. Check the statement against the student's actual work before submission.
+
+    \renewcommand*{\studentname}{Name}
+    \renewcommand*{\studentid}{ID}
+    \renewcommand*{\contribution}{\trainingContribution}
+
+Edit main.tex for the abstract, introduction, application context and related work. The remaining sections live in methods.tex, results.tex and appendix.tex. The layout is in preprint.sty. Bibliographic records are in references.bib. The source archive contains the report materials only. Course submission also requires the code and associated datasets.
 
 ## Recreate the figures
 

@@ -1,21 +1,136 @@
-\section{Data and evaluation design}\label{sec:data}
-\subsection{Keeping repeated text out of validation}
-CASIA-HWDB contains offline images of handwritten Chinese~\cite{casia}. We used the line-level distribution provided by Teklia~\cite{teklia}, taking the first 8,000 training lines and first 2,000 test lines at a fixed revision. These are prefixes of the upstream splits. We do not treat them as a random sample of the full benchmark. The model results come from the project's December 17 experiment records~\cite{record}; we separately reconstructed the data split and ran the following overlap audit on the local labels.
+\section{Model Architecture}\label{sec:methods}
+Both models map a variable-width image to a variable-length string. The first learns character prediction from randomly initialized weights. The second starts with an existing recognizer and trains only the low-rank updates shown in Figure~\ref{fig:architecture}. The difference in training history prevents a controlled comparison of the architectures alone.
 
-Different images can contain the same sentence. For example, two writers may copy the same passage but wrap a line at different words. Exact string matching would miss the repeated passage. We removed Unicode whitespace for comparison and linked any two lines that shared a contiguous string of 12 characters. For shorter lines we required equality of the entire string. An inverted index maps each string to a line that contains it. A union--find structure then joins linked lines, including indirect links: if A matches B and B matches C, all three stay together.
+\paperfigure{architecture}{Two implementations of line recognition. The CNN--Transformer shares visual features between an autoregressive decoder and a CTC classifier. The OvisOCR3 path updates selected projections in the language model.}{fig:architecture}
+
+\lead{Reading the two paths.}
+In the upper path each encoder position represents a narrow strip of the line. Both heads read the same sequence. We can compare their predictions without changing the input features. In the lower path the image processor and prompt are fixed. Only the low-rank matrices change during training. We implemented the upper path, the layer selection and target construction for the lower path, and a shared evaluation routine.
+
+\clearpage
+\subsection{A CNN--Transformer with two prediction heads}
+We rescale each grayscale crop to a height of 48 pixels while preserving its aspect ratio. The batch collator pads on the right and tracks the valid width. Four residual convolutional stages~\cite{resnet} use 32, 64, 128 and 256 channels. The first three halve both spatial dimensions. The last halves height only. A crop of width $w$ therefore yields $\lceil w/8\rceil$ feature columns of height three. We flatten each column, project it to 256 dimensions and add a sinusoidal position encoding. Padding masks keep artificial columns out of the attention computation.
+
+For example, a $48\times 320$ crop produces 40 feature columns. Each contains $3\times256=768$ values before projection. Convolutions capture local stroke patterns. The skip connection adds the features entering a residual block to its learned transformation. The position encoding gives otherwise similar columns distinct left-to-right locations.
+
+A four-layer Transformer encoder with eight heads per layer produces contextual features. One linear head predicts the CTC distribution at each column. A three-layer causal decoder uses the same features to predict characters from left to right. Both branches use a vocabulary constructed from training text. The encoder relates each column to the rest of the line. In one head of scaled dot-product attention, the query matrix $Q$ describes what each position looks for, $K$ supplies the keys to match, and $V$ supplies the features to combine:
+\begin{equation}
+  \operatorname{Attention}(Q,K,V)
+    =\operatorname{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V .
+\end{equation}
+Here $d_k=256/8=32$ is the key width per head. The decoder uses a causal mask to block future characters and cross-attention to read the encoded image. The CTC classifier can predict all columns in parallel.
+
+\subsection{Training objectives and decoding}
+For image $x$, target $y$ and encoder features $h$, the two losses have different conditioning information:
+\begin{align}
+  \mathcal L_{\rm CTC} &=-\log\!\sum_{\pi:\,\mathcal B(\pi)=y}\prod_{t=1}^{|h|} p(\pi_t\mid h), \\
+  \mathcal L_{\rm AR} &=-\sum_{j=1}^{|y|+1}\log p(y_j\mid y_{<j},h).
+\end{align}
+The collapse map $\mathcal B$ merges consecutive repeats and removes blank symbols. The final AR target is the end token. For a repeated letter such as the double \code{t} in \code{letter}, CTC needs an intervening blank to keep both letters. The collator checks that enough time steps exist.
+
+\lead{Worked example.}
+For a target \code{100}, a CTC path $(1,0,0)$ collapses to \code{10}. A valid path is $(1,0,\mathrm{blank},0)$. The three-character string needs at least four positions. More generally, the minimum width in encoder steps equals the target length plus the number of adjacent repeated pairs. We check this constraint before computing the loss.
+
+The CTC branch averages losses normalized by target length. The autoregressive (AR) branch averages cross-entropy over non-padding targets. We combine them as $0.3\mathcal L_{\rm CTC}+0.7\mathcal L_{\rm AR}$. We trained for 30 epochs with batches of eight, AdamW and a cosine schedule starting at $3\times10^{-4}$. We report the two heads separately because they make different decoding errors.
+
+\lead{Different failure modes.}
+An AR decoder can produce a plausible continuation after an incorrect first character. A CTC decoder can assign the blank symbol the highest probability at every column and return no text at all. We record both kinds of failure because either may be hidden by a decreasing average training loss.
+
+\clearpage
+\subsection{OvisOCR3 and low-rank adaptation}
+OvisOCR3 supplies the pretrained vision encoder, connector and language model. In the version used here~\cite{ovis}, the 12-layer vision encoder processes $16\times16$ spatial patches. The connector combines $2\times2$ groups of visual features and maps them to the language model's width of 1,024. The language model receives the image features and a fixed instruction, then generates the transcript one token at a time. A token may span several characters, so we decode the sequence to text before measuring character errors.
+
+The language stack has 24 layers. Each group of four contains three linear-attention layers and one full-attention layer. This distinction matters when assigning trainable weights because the projections have different shapes.
+
+For a pretrained projection $W_0\in\mathbb R^{d_{\rm out}\times d_{\rm in}}$, LoRA represents a weight update as the product of two smaller matrices:
+\begin{equation}\label{eq:lora}
+ W = W_0 + \frac{\alpha}{r}BA,\qquad
+ A\in\mathbb R^{r\times d_{\rm in}},\quad B\in\mathbb R^{d_{\rm out}\times r}.
+\end{equation}
+We use rank $r=16$ and $\alpha=32$. A projection of this form trains $r(d_{\rm in}+d_{\rm out})$ parameters instead of updating all $d_{\rm in}d_{\rm out}$ entries. In the full-attention layers we adapt the query, key, value and output projections. In the linear-attention layers we adapt the combined input projection for queries, keys and values, plus the output projection. The implementation enumerates the layer types and checks that only the intended adapter weights receive gradients. Across both layer types, 4,030,464 parameters are trainable. The vision encoder, connector and original language weights remain frozen.
+
+
+\begin{table}[!htbp]\centering
+\papertable{LoRA parameter count from the base weight shapes. The full-attention key and value projections each occur six times. The two output projections share a shape.}{tab:lora}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrr@{}}
+\toprule
+Layer type & Projection & $d_{\rm in}\times d_{\rm out}$ & Matrices & LoRA parameters\\
+\midrule
+Linear & Joint query, key, value & $1024\times6144$ & 18 & 2,064,384\\
+Full & Query & $1024\times4096$ & 6 & 491,520\\
+Full & Key and value & $1024\times512$ & 12 & 294,912\\
+Both & Output & $2048\times1024$ & 24 & 1,179,648\\
+\midrule
+Total & & & 60 & 4,030,464\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+For instance, a single joint projection adds $16(1024+6144)=114{,}688$ trainable parameters. The 18 such projections account for just over half of the total in Table~\ref{tab:lora}. Freezing the vision encoder limits what the update can change. We can learn to use the available image features differently, but cannot adjust the filters that produced them. The run used one rank and one set of target layers. Their relative merits would require separate experiments.
+
+\subsection{Supervised fine-tuning and the answer mask}
+Each example consists of an RGB crop, a fixed recognition prompt and a target transcript. The processor expands visual tokens, so a constant offset would not locate the answer reliably. The collator tokenizes the transcript separately and checks that it and the end token exactly match the suffix of the assembled sequence. Only this suffix contributes to the causal cross-entropy loss. Image tokens, the prompt and padding receive no direct supervision. We sum gradients over microbatches and divide by the number of supervised tokens before clipping, including for a partial accumulation group.
+
+\lead{Why the answer mask matters.}
+For a sequence with answer positions $M$ and tokens $z_t$, the loss over an accumulation group is
+\begin{equation}
+  \mathcal L_{\rm SFT}=-\frac{1}{|M|}\sum_{t\in M}
+      \log p_\theta(z_t\mid z_{<t},x).
+\end{equation}
+A short line and a long line may contain different numbers of answer tokens. Dividing by the total supervised token count gives each such token the same weight. Including the end token also gives the model a training signal for when to stop copying.
+
+\clearpage
+\section{Algorithm and Workflow}\label{sec:workflow}
+\subsection{From a labeled line to a prediction}
+The command-line program \code{ocrmd} keeps data preparation, model training and scoring separate. This lets us score the same saved output under several rules without regenerating text. The following steps describe how the project uses those components.
+
+\begin{enumerate}
+\item \textbf{Prepare the data.} The \code{prepare} command reads image paths and labels, verifies the image contents and writes separate training and validation manifests. Each record includes a digest of the decoded RGB image. Section~\ref{sec:data} explains why the grouping step operates on strings as well as images.
+\item \textbf{Construct model inputs.} The scratch model uses grayscale crops and a vocabulary built from training strings. It rejects crops wider than 4,096 pixels after scaling and targets longer than 128 positions including the end token. The pretrained model uses its own RGB processor, tokenizer and prompt.
+\item \textbf{Train with known targets.} The scratch decoder receives the true prefix during training. For a target \code{AB}, its inputs are a start token, \code{A} and \code{B}. It must predict \code{A}, \code{B} and the end token. The CTC target contains only \code{AB}. This distinction determines which tokens enter each loss.
+\item \textbf{Validate without the answer.} At inference the decoder feeds its own predictions back into the next step. Greedy decoding takes the most likely token until the end token or the generation limit. To inspect the CTC head separately, we take the most likely label per column, merge adjacent repeats and remove blanks.
+\item \textbf{Compare outputs.} The \code{benchmark} command pairs each transcript with its reference. The \code{rescore} command checks the reference hashes and original edit counts before computing a second score from the saved predictions.
+\end{enumerate}
+
+\subsection{Checkpoint selection and export}
+We used one RTX 5070 with bfloat16 computation, a microbatch of one line and eight accumulation steps. The first stage took 900 optimizer updates per epoch. AdamW used zero weight decay, a starting rate of $10^{-4}$ and linear decay without warm-up. Training resumed from the first epoch boundary and ended at step 2,700. Peak allocated training memory was 5.52\,GiB. At each epoch boundary we generated transcripts on all 800 validation lines and retained the checkpoint with the lowest strict character error rate. The export routine reloads the base in float32 on the CPU and merges the selected adapter. The validation curve describes the in-memory adapters. The notebook experiment uses the exported model. We have not established prediction-by-prediction equivalence on all 800 lines.
+
+\subsection{Implementation map}
+Table~\ref{tab:code} links the major design decisions to their implementations in the project snapshot~\cite{record}. The project uses PyTorch for the two-head network, Transformers to load OvisOCR3 and PEFT to construct the low-rank matrices.
+
+\begin{table}[!htbp]\centering
+\papertable{Source modules under \code{src/}. Both training paths use the same manifests and scoring code.}{tab:code}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\code{ocrmd\_data/prepare.py} & Group the labels and check for overlap across sets.\\
+\code{ocrmd\_models/backbone.py} & Convert variable-width crops to feature sequences.\\
+\code{ocrmd\_models/model.py} & Compute both losses and decode the two heads.\\
+\code{ocrmd\_training/model.py} & Select LoRA projections and merge adapters.\\
+\code{ocrmd\_training/batch.py} & Check answer boundaries and mask the prompt.\\
+\code{ocrmd\_evaluation/metrics.py} & Align strings and count character errors.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\clearpage
+\section{Data Processing}\label{sec:data}
+\subsection{CASIA source data and grouped validation}
+CASIA-HWDB contains offline images of handwritten Chinese~\cite{casia}. We used the line-level distribution provided by Teklia~\cite{teklia}, taking the first 8,000 training lines and first 2,000 test lines at a fixed revision. These are prefixes of the upstream splits. We do not treat them as a random sample of the full benchmark. The model results come from the project's December 17 experiment records~\cite{record}. We separately reconstructed the data split and ran the following overlap audit on the local labels.
+
+Different images can contain the same sentence. For example, two writers may copy the same passage but wrap a line at different words. Exact string matching would miss the repeated passage. We removed Unicode whitespace for comparison and linked any two lines that shared a contiguous string of 12 characters. For shorter lines we required equality of the entire string. An inverted index maps each string to a line that contains it. A union--find structure then joins lines transitively. If A matches B and B matches C, all three stay together.
 
 The 8,000 lines formed 770 groups, the largest containing 196 lines. We ordered groups by a seeded hash of their first image path and assigned whole groups to validation when doing so brought the total closer to 800. The resulting training set contained 7,200 lines and 184,843 scored characters. Validation contained 800 lines and 19,857 characters. The two sets shared no identical RGB images, complete transcripts or 12-character fragments under these rules. A shorter shared phrase can still occur in both sets, and we could not verify writer or document identity.
 
-\lead{What would a random split have missed?}
-We sampled 800 lines without replacement from the same 8,000 for each of 100 seeds, using the remaining 7,200 as the comparison set each time. A validation line counted once if it matched any training line. On average, 131.37 of 800 lines (16.4\%) matched an entire transcript. With the fragment rule included, the mean rose to 758.52 (94.8\%), with a range of 740--775 across draws. The grouped split had zero matches by construction. This audit measures repeated text. We did not train on these random partitions, so the audit does not estimate how much overlap changes recognition accuracy.
-
-\paperfigure{overlap}{Text overlap under the same matching rule. Random validation shows the mean of 100 draws. Grouped validation uses the actual training split. The last two rows compare the 2,000 upstream test lines with either the 7,200 training lines or the full 8,000-line development pool. Exact matches take precedence over fragment matches.}{fig:overlap}
+We also simulated 100 random partitions of the same size. On average, 758.52 of 800 validation lines shared text with the corresponding training set. Appendix~\ref{app:audit} gives the matching rules and the full comparison.
 
 \lead{Why the upstream test prefix needs separate reporting.}
 Of the 2,000 test lines, 1,681 shared a 12-character fragment with training and another 29 short lines matched exactly. Including validation in the comparison left just 94 unmatched lines, of which only 20 were at least 12 characters long. Reporting the remaining 94 as a clean test set would therefore introduce a strong length bias. We use the test prefix for the overlap analysis only. All CASIA model comparisons below use validation data.
 
-\subsection{Notebook photographs}
-We split 26 photographs of lecture notes ($3024\times4032$ pixels) by page before selecting lines. The first 21 pages contain operating systems notes and AI vocabulary. We held out the last five: two vocabulary pages and three pages of machine learning notes. The two sets share a topic and may also share a writer.
+\subsection{Preparing the notebook crops}
+We split 26 photographs of lecture notes ($3024\times4032$ pixels) by page before selecting lines. The first 21 pages contain operating systems notes and AI vocabulary. We held out the remaining two vocabulary pages and three machine learning pages. The two sets share a topic and may also share a writer.
+
+For each selected line, we mapped its bounding box from a $900\times1200$ preview back to the original photograph. A tight crop can remove a descender or a dot. A loose one can introduce an extra stroke from the next line. We therefore keep the image digest with each reviewed transcript, so that a change to the crop invalidates an old prediction for that line.
 
 We cropped 136 development lines and 56 holdout lines, favoring clearly separable writing over crossed-out passages, diagrams and crowded margins. The 56 holdout references are AI-generated drafts. A match means agreement with a draft, even where a human reader might disagree. No holdout page entered the second-stage pilot (Table~\ref{tab:cohorts}).
 
@@ -33,52 +148,11 @@ Pilot validation & 33 & 417 & Compare pilot models on five development pages.\\
 \end{tabularx}
 \end{table}
 
-\section{Recognition models}\label{sec:methods}
-\subsection{Two ways to learn a transcript}
-An image supplies a sequence of visual features, but a transcript does not specify which pixels correspond to each character. Connectionist temporal classification (CTC) sums over valid alignments~\cite{ctc}. A Transformer decoder instead uses attention to predict each character given the image and a prefix~\cite{transformer}. Prior work such as TrOCR~\cite{trocr} uses pretrained components for recognition. We explore both alignment strategies in a network initialized from scratch, then ask what a lightweight update to an existing model can achieve. Figure~\ref{fig:architecture} distinguishes the two training paths.
-
-\paperfigure{architecture}{The two recognition systems. The upper model shares visual features between an autoregressive (AR) decoder and a CTC classifier. In the lower model, only the low-rank additions to language attention projections are trainable. The input prompt is fixed.}{fig:architecture}
-
-\subsection{A convolutional encoder with two prediction heads}
-We rescale each grayscale crop to a height of 48 pixels while preserving its aspect ratio. The batch collator pads on the right and tracks the valid width. Four residual convolutional stages~\cite{resnet} use 32, 64, 128 and 256 channels. The first three halve both spatial dimensions; the last halves height only. A crop of width $w$ therefore yields $\lceil w/8\rceil$ feature columns of height three. We flatten each column, project it to 256 dimensions and add a sinusoidal position encoding. Padding masks keep artificial columns out of the attention computation.
-
-A four-layer Transformer encoder with eight heads per layer produces contextual features. One linear head predicts the CTC distribution at each column. A three-layer causal decoder uses the same features to predict characters from left to right. Both branches use a vocabulary constructed from training text. For image $x$, target $y$ and encoder features $h$, the two losses have different conditioning information:
-\begin{align}
-  \mathcal L_{\rm CTC} &=-\log\!\sum_{\pi:\,\mathcal B(\pi)=y}\prod_{t=1}^{|h|} p(\pi_t\mid h), \\
-  \mathcal L_{\rm AR} &=-\sum_{j=1}^{|y|+1}\log p(y_j\mid y_{<j},h).
-\end{align}
-The collapse map $\mathcal B$ merges consecutive repeats and removes blank symbols; the final AR target is the end token. For a repeated letter such as the double \code{t} in \code{letter}, CTC needs an intervening blank to keep both letters. The collator checks that enough time steps exist. With each loss reduced by its implementation's normalization, the joint objective is $0.3\mathcal L_{\rm CTC}+0.7\mathcal L_{\rm AR}$. We trained for 30 epochs with batches of eight, AdamW and a cosine schedule starting at $3\times10^{-4}$. We report the two heads separately because they make different decoding errors.
-
-\subsection{Adapting OvisOCR3}
-For a pretrained projection $W_0\in\mathbb R^{d_{\rm out}\times d_{\rm in}}$, LoRA represents a weight update as the product of two smaller matrices:
-\begin{equation}\label{eq:lora}
- W = W_0 + \frac{\alpha}{r}BA,\qquad
- A\in\mathbb R^{r\times d_{\rm in}},\quad B\in\mathbb R^{d_{\rm out}\times r}.
-\end{equation}
-We use rank $r=16$ and $\alpha=32$. A projection of this form trains $r(d_{\rm in}+d_{\rm out})$ parameters instead of updating all $d_{\rm in}d_{\rm out}$ entries. In the full-attention layers we adapt the query, key, value and output projections. In the linear-attention layers we adapt the combined input projection for queries, keys and values, plus the output projection. The implementation enumerates the layer types and checks that only the intended adapter weights receive gradients. Across both layer types, 4,030,464 parameters are trainable. The vision encoder, connector and original language weights remain frozen.
-
-\lead{Supervision.}
-We adapted training and batch construction routines from olmOCR~\cite{olmocr}. Each example consists of an RGB crop, a fixed recognition prompt and a target transcript. The processor expands visual tokens, so a constant offset would not locate the answer reliably. The collator tokenizes the transcript separately and checks that it and the end token exactly match the suffix of the assembled sequence. Only this suffix contributes to the causal cross-entropy loss. Image tokens, the prompt and padding receive no direct supervision. We sum gradients over microbatches and divide by the number of supervised tokens before clipping, including for a partial accumulation group.
-
-\lead{What we implemented.}
-OvisOCR3 supplies the pretrained model and processor; PEFT supplies the low-rank layers. We built the two-head network, grouped partitioner, layer-specific adapter targeting and answer mask. Our offline scorer verifies reference hashes and original edit counts before rescoring saved predictions.
-
-\lead{Selection and export.}
-We used one RTX 5070 with bfloat16 computation, a microbatch of one line and eight accumulation steps. The first stage took 900 optimizer updates per epoch. AdamW used zero weight decay, a starting rate of $10^{-4}$ and linear decay without warm-up. Training resumed from the first epoch boundary and ended at step 2,700. Peak allocated training memory was 5.52\,GiB. At each epoch boundary we generated transcripts on all 800 validation lines and retained the checkpoint with the lowest strict character error rate. The export routine reloads the base in float32 on the CPU and merges the selected adapter. The validation curve describes the in-memory adapters; the notebook experiment uses the exported model. We have not established prediction-by-prediction equivalence on all 800 lines.
-
-\section{Scoring and comparison protocol}\label{sec:metrics}
-For reference $y_i$ and prediction $\hat y_i$, let $S_i$, $D_i$ and $I_i$ denote substitutions, deletions and insertions in a minimum-cost Levenshtein alignment~\cite{edit}. We remove Unicode whitespace on both sides before alignment and retain case, punctuation and all other characters. We report corpus character error rate (CER) and exact line match (EM):
+\clearpage
+\subsection{Evaluation metrics}\label{sec:metrics}
+We remove Unicode whitespace and align reference $y_i$ to prediction $\hat y_i$ using Levenshtein distance~\cite{edit}. The substitution, deletion and insertion counts ($S_i,D_i,I_i$) give corpus character error rate (CER). Exact match (EM) counts lines that agree throughout.
 \begin{equation}\label{eq:cer}
  \mathrm{CER}=\frac{\sum_i(S_i+D_i+I_i)}{\sum_i|y_i|},\qquad
  \mathrm{EM}=\frac{1}{n}\sum_{i=1}^n \mathbf{1}\{y_i=\hat y_i\}.
 \end{equation}
-When several minimum-cost alignments exist, we prefer a diagonal move, then a deletion, then an insertion. This choice can change the error breakdown without changing total CER.
-
-A 40-character line contributes four times the denominator of a ten-character line, while each has one vote in EM. CER can exceed 100\% if a model inserts enough characters. A failed generation counts as an empty prediction; a truncated generation retains its decoded prefix. All principal OvisOCR3 comparison runs completed. We use the same prompt, images, references and greedy decoding settings within each pair. Different experiments use different generation limits, detailed in Appendix~\ref{app:protocol}.
-
-\subsection{What counts as a punctuation error?}
-A full-width comma and a half-width comma may describe the same handwritten mark. In contrast, deleting the point in \code{3.14} changes the number. We therefore report a secondary, punctuation-weighted CER alongside the strict score. The algorithm solves the alignment again with modified costs rather than discounting operations on the strict alignment. For prefixes of lengths $i$ and $j$, its recurrence is
-\begin{equation}
- d_{i,j}=\min\{d_{i-1,j}+c_{\rm del},\ d_{i,j-1}+c_{\rm ins},\ d_{i-1,j-1}+c_{\rm sub}\}.
-\end{equation}
-The first column and row accumulate deletion and insertion costs. A width-only difference within designated punctuation costs zero, an enumeration comma versus a comma costs 0.25, and a Chinese full stop versus a dot costs 0.5. Inserting or deleting an ordinary mark costs 0.5. Other edits cost one. Rules for numbers, identifiers, marked code and formulas protect some technical punctuation at full cost. They do not recognize every context. Both CER variants use the same reference length. The weights reflect an engineering preference rather than a measured reader preference; only strict CER selects checkpoints.
+Longer lines carry more weight in CER. Each line has one vote in EM. We use the same images, prompt, references and greedy decoding settings within each OvisOCR3 comparison. Only strict CER selects checkpoints. Appendix~\ref{app:weights} describes our secondary score for punctuation differences.
