@@ -11,11 +11,23 @@ Select **XeLaTeX** in Overleaf. Use the same engine for local builds with TeX Li
     xelatex -halt-on-error main.tex
     xelatex -halt-on-error main.tex
 
-The repository builds a shared copy without personal identifiers. Individual archives include a local student.tex file. Keep it outside the public repository. It selects the name, ID and one first-person statement from contributions.tex. The three choices are \trainingContribution, \reviewContribution and \dataContribution. Check the statement against the student's actual work before submission.
+The default build shows the three contributions from team.tex, in training, review and data order. To reproduce the signed team copy locally, create team-local.tex with the following definitions and fill in each pair of fields.
+
+    \renewcommand*{\trainingName}{}
+    \renewcommand*{\trainingID}{}
+    \renewcommand*{\reviewName}{}
+    \renewcommand*{\reviewID}{}
+    \renewcommand*{\dataName}{}
+    \renewcommand*{\dataID}{}
+    \font\namefont="[FandolSong-Regular.otf]" at 12pt
+
+For an individual copy, create student.tex as shown below. It takes precedence over the team settings. Choose one of \trainingContribution, \reviewContribution or \dataContribution from contributions.tex.
 
     \renewcommand*{\studentname}{Name}
     \renewcommand*{\studentid}{ID}
     \renewcommand*{\contribution}{\trainingContribution}
+
+Keep both identity files and signed PDFs private. Build the public PDF from a clean checkout without either local file. Check the author metadata before publishing.
 
 Edit main.tex for the abstract, introduction, application context and related work. The remaining sections live in methods.tex, results.tex and appendix.tex. The layout is in preprint.sty. Bibliographic records are in references.bib. The source archive contains the report materials only. Course submission also requires the code and associated datasets.
 

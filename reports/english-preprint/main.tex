@@ -6,42 +6,44 @@
 \newcommand*{\studentid}{}
 \newcommand*{\contribution}{}
 \InputIfFileExists{student.tex}{}{}
-\ifx\studentname\empty\else
+\ifx\studentname\empty
+  \input{team}
+\else
   \font\namefont="[FandolSong-Regular.otf]" at 12pt
+  \newcommand*{\teamNames}{\studentname}
 \fi
 \title{Design and Implementation of a Deep Learning System\\
        for Chinese Handwritten Text Line Recognition}
 \hypersetup{
   pdftitle={Design and Implementation of a Deep Learning System for Chinese Handwritten Text Line Recognition},
-  pdfauthor={\studentname},
+  pdfauthor={\teamNames},
   pdfsubject={Artificial Intelligence Course Project},
   pdfkeywords={handwriting recognition, CNN, Transformer, CTC, OvisOCR3, LoRA}}
 
 \begin{document}
 \maketitle
 \ifx\studentname\empty
-  \section*{Team Responsibilities}
-  \noindent The three members divided responsibility for post-training and validation, code review and technical writing, and dataset preparation and baseline testing.
+  \teamContributions
 \else
+  \noindent\textbf{Name}\enspace{\namefont\studentname}\hfill
+  \textbf{Student ID}\enspace\studentid\par
   \section*{Individual Contribution}
   \noindent\contribution\par
 \fi
 
 \begin{abstract}
-A student searching handwritten lecture notes needs a transcript that preserves technical terms, numbers and symbols. This project implements two approaches to recognizing one cropped line at a time. We built a two-head recognizer combining a convolutional neural network (CNN) with a Transformer and trained it from scratch. We also fine-tuned the attention layers of OvisOCR3 using low-rank adaptation (LoRA). Both approaches used the same 7,200 CASIA handwriting samples for training and 800 for validation. The first network performed poorly on new lines despite memorizing 32 examples in a separate run. Fine-tuning reduced the pretrained model's validation character error rate from 5.51\% to 1.16\%, mainly by reducing insertions. On 56 lines from five photographs of lecture notes, exact matches against provisional transcripts rose from 39 to 42. These results support using the adapted model to draft line transcripts for human review. The notebook references still require independent verification.
+Handwritten lecture notes often mix Chinese text with English terms, numbers and symbols. We built a system to transcribe one cropped line at a time. We trained a two-head convolutional neural network (CNN) with a Transformer from scratch and fine-tuned OvisOCR3 using low-rank adaptation (LoRA). Both approaches used 7,200 CASIA training lines and 800 validation lines. The first model struggled with unseen lines. Fine-tuning reduced OvisOCR3's validation character error rate from 5.51\% to 1.16\%, mainly by reducing insertions. On 56 lines from five notebook photographs, matches against provisional transcripts rose from 39 to 42. These references still require independent human review.
 \end{abstract}
 
 \section{Introduction}
-A line of handwriting presents two problems at once. A recognizer must distinguish strokes that belong to different characters, and it must decide where the target line ends. A crop can contain the lower part of the line above it. Copying those extra characters produces an incorrect transcript even when the target words are legible.
+Recognizing handwriting requires both reading the characters and deciding where a line ends. A crop may include strokes from a neighboring line. Copying that extra text produces an error even if the recognizer reads every target character correctly.
 
-The system takes a single line image and returns plain text in reading order, preserving even legible spelling mistakes. We measure how many edits the output requires and how many lines match the reference exactly after removing whitespace.
-
-The first model lets us examine how visual features and preceding characters affect a prediction. With OvisOCR3, we can hold the input and decoding settings fixed and measure what fine-tuning adds to an existing recognizer.
+Our system returns plain text in reading order, preserving legible spelling mistakes. The two-head model lets us examine how predictions depend on the image and preceding characters. Comparing OvisOCR3 before and after fine-tuning lets us measure the effect of adaptation with the same input and decoding settings.
 
 \section{Application Context}
-Consider a student turning a photograph of a machine learning notebook into searchable text. The student selects a line, runs the recognizer and checks the resulting text against the crop before adding it to the notes. A search for \code{K-Means} may tolerate a change of case. A numbered entry beginning with \code{6.} that becomes \code{b.} is harder to recover automatically. Both kinds of discrepancy occurred in the notebook comparison in Table~\ref{tab:cases}.
+A student can select a line from a photograph, run the recognizer and check the draft before adding it to searchable notes. A search for \code{K-Means} may tolerate a change of case. Reading the numbered entry \code{6.} as \code{b.} can change the apparent structure of a list. Both discrepancies occur in Table~\ref{tab:cases}.
 
-The user supplies the crop. The scores therefore cover line transcription only. Page segmentation, diagrams and Markdown reconstruction remain outside the evaluation.
+The user supplies the crop. Our evaluation covers line transcription and excludes page segmentation, diagram interpretation and Markdown reconstruction.
 
 \clearpage
 \section{Related Work}

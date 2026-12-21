@@ -30,23 +30,15 @@
 \setcounter{totalnumber}{4}
 \clubpenalty=10000 \widowpenalty=10000 \displaywidowpenalty=10000
 \raggedbottom
-\newcommand{\shorttitle}{Chinese Handwritten Text Line Recognition}
 \def\ps@paper{%
-  \def\@oddhead{\vbox{\hbox to\textwidth{\footnotesize\itshape\shorttitle\hfil\normalfont\footnotesize\textsc{AI Course Project}}\vskip3.5pt\hrule height .35pt}}%
-  \let\@evenhead\@oddhead
+  \let\@oddhead\@empty\let\@evenhead\@empty
   \def\@oddfoot{\hfil\small\thepage\hfil}\let\@evenfoot\@oddfoot}
 \pagestyle{paper}
 \renewcommand{\maketitle}{%
-  \thispagestyle{plain}\par\noindent
-  {\sffamily\bfseries\color{link}Artificial Intelligence\hfill Course Project Report}\par
-  \vspace{3pt}\hrule height 1.2pt\vspace{12pt}
+  \thispagestyle{plain}%
   \begingroup\centering
     {\fontsize{18.5}{22}\selectfont\bfseries\@title\par}
-    \vspace{11pt}\hrule height .6pt\vspace{9pt}
-    \ifx\studentname\empty\else
-      {\normalsize\textbf{Name}\enspace{\namefont\studentname}\hfill
-      \textbf{Student ID}\enspace\studentid\par}
-    \fi
+    \vspace{11pt}
   \endgroup}
 \renewenvironment{abstract}{%
   \vskip 12pt\centerline{\textbf{\textsc{Abstract}}}\vspace{3pt}
