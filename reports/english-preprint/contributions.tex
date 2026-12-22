@@ -1,0 +1,9 @@
+% 个人版通过 student.tex 选择一段，仓库内不保留姓名或学号。
+\newcommand{\trainingContribution}{%
+I built and tested the post-training pipeline for OvisOCR3. I configured LoRA updates for the two types of attention layer and limited supervision to the transcript and its end token. When a file replacement failed during validation, I added a retry for temporary file locks and checked that training could resume from step 900. I compared the validation results across epochs and verified that the second checkpoint had the lowest character error rate.}
+
+\newcommand{\reviewContribution}{%
+I reviewed the code, researched recognition methods and helped write the report. I separated resource initialization into the \code{ocrmd\_bootstrap} package and updated the commands and tests that use it. I checked that the built package contained the new module and that initialization worked in dry-run mode. In the report, I connected the literature on sequence recognition and low-rank adaptation to our implementation and explained how the evaluation settings affect the interpretation of the results.}
+
+\newcommand{\dataContribution}{%
+I selected the CASIA line dataset and built the input pipeline for baseline testing. I exported 8,000 training lines and 2,000 test lines from a fixed revision, checked the images and labels, and verified that a second run reused the local data. I implemented the baseline recognition command and compared its output on CPU and Apple GPU using the same sample. I also checked how often repeated text crossed the training and validation split.}

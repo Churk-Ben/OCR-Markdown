@@ -1,4 +1,4 @@
-% A self-contained, single-column preprint layout. No submission status is implied.
+% A self-contained, single-column course report layout.
 \NeedsTeXFormat{LaTeX2e}
 \ProvidesPackage{preprint}[2026/12/18 OCR-Markdown article layout]
 \RequirePackage[T1]{fontenc}
@@ -6,7 +6,7 @@
 \RequirePackage{lmodern}
 \renewcommand{\rmdefault}{ptm}
 \RequirePackage[scaled=0.92]{helvet}
-\RequirePackage[letterpaper,textwidth=6.4in,top=0.95in,bottom=0.94in,
+\RequirePackage[a4paper,textwidth=6.4in,top=0.95in,bottom=0.94in,
                 headheight=13pt,headsep=13pt,footskip=30pt]{geometry}
 \RequirePackage{amsmath,amssymb,graphicx,booktabs,tabularx,xcolor}
 \definecolor{link}{HTML}{185968}
@@ -30,22 +30,16 @@
 \setcounter{totalnumber}{4}
 \clubpenalty=10000 \widowpenalty=10000 \displaywidowpenalty=10000
 \raggedbottom
-\newcommand{\shorttitle}{Handwritten Chinese Line Recognition with OvisOCR3}
-\newcommand{\affiliation}[1]{\gdef\@affiliation{#1}}
 \def\ps@paper{%
-  \def\@oddhead{\vbox{\hbox to\textwidth{\footnotesize\itshape\shorttitle\hfil\normalfont\footnotesize\textsc{Preprint}}\vskip3.5pt\hrule height .35pt}}%
-  \let\@evenhead\@oddhead
+  \let\@oddhead\@empty\let\@evenhead\@empty
   \def\@oddfoot{\hfil\small\thepage\hfil}\let\@evenfoot\@oddfoot}
 \pagestyle{paper}
 \renewcommand{\maketitle}{%
-  \thispagestyle{plain}\par\noindent\rule[.4ex]{\linewidth}{1.9pt}\par\vspace{3pt}
+  \thispagestyle{plain}%
   \begingroup\centering
-    {\fontsize{20}{23}\selectfont\bfseries\@title\par}
-    \vskip 6pt\hrule height .7pt\vskip 13pt
-    {\large\bfseries\@author\par}\vskip 2pt
-    {\normalsize\@affiliation\par}\vskip 5pt
-    {\small\@date\par}
-  \endgroup\par}
+    {\fontsize{18.5}{22}\selectfont\bfseries\@title\par}
+    \vspace{11pt}
+  \endgroup}
 \renewenvironment{abstract}{%
   \vskip 12pt\centerline{\textbf{\textsc{Abstract}}}\vspace{3pt}
   \begin{list}{}{\setlength{\leftmargin}{.32in}\setlength{\rightmargin}{.32in}%

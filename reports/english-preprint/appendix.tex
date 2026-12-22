@@ -1,6 +1,19 @@
 \section{Reproduction details}\label{app:protocol}
+\subsection{Implementation checks}
+The project logs~\cite{record} distinguish checks of the software from tests of recognition quality. Three checks are particularly useful when setting up another machine.
+
+\lead{Data and baseline.}
+The dataset export contained 10,000 readable PNG files with unique image keys and nonempty text. A second synchronization reused the local files. On a separate short sample, the original CPU and Apple GPU baseline commands returned identical text. That one comparison only verifies the device path on the sample.
+
+\lead{Packaging.}
+After splitting resource initialization into a separate package, the team inspected the built wheel for the command, inference and resource modules. A dry run exercised the initialization command without downloading the model. At that revision, 15 tests passed and one dependency-specific test was skipped.
+
+\lead{Training recovery.}
+A validation file was temporarily locked on Windows. The revised writer retries transient sharing failures and preserves the old file if replacement still fails. Reloading the step-900 checkpoint allowed validation to finish on all 800 lines and training to continue.
+
+\clearpage
 \subsection{Model and data versions}
-Table~\ref{tab:protocol} records the identifiers needed to distinguish the measured runs. The project snapshot is \href{https://github.com/Churk-Ben/OCR-Markdown/tree/40e6b77e36dc4d5873d877d6f92fd4deabe2ba26}{\code{40e6b77}}; the experimental records cover work through \code{264668e}. Table entries for files and revisions give identifier prefixes. The source package includes the full training and validation manifest digests in \code{data/split\_audit.json}. Both matched when we rebuilt the grouped partition from local images and labels.
+Table~\ref{tab:protocol} records the identifiers needed to distinguish the measured runs. The project snapshot is \href{https://github.com/Churk-Ben/OCR-Markdown/tree/40e6b77e36dc4d5873d877d6f92fd4deabe2ba26}{\code{40e6b77}}. The experimental records cover work through \code{264668e}. Table entries for files and revisions give identifier prefixes. The source package includes the full training and validation manifest digests in \code{data/split\_audit.json}. Both matched when we rebuilt the grouped partition from local images and labels.
 
 \begin{table}[!htbp]\centering
 \papertable{Configuration of the main comparison. Token limits refer to generated output and differ from the training sequence limit. Protocol identifiers are shared within each comparison.}{tab:protocol}
@@ -8,15 +21,15 @@ Table~\ref{tab:protocol} records the identifiers needed to distinguish the measu
 \toprule
 Item & Setting \\
 \midrule
-Base model and dataset & OvisOCR3 \code{5b252386ba61}; CASIA-HWDB2-line \code{2974a15ceab0} \\
+Base model and dataset & OvisOCR3 \code{5b252386ba61}, CASIA-HWDB2-line \code{2974a15ceab0} \\
 Training software & PyTorch 2.11.0+cu130, Transformers 5.10.1, PEFT 0.22.0 \\
 First-stage settings & Seed 42, 3 epochs, 2,700 steps, maximum sequence length 2,048, gradient norm clipped to 1.0 \\
 Image processing & 200,704 to 8,294,400 pixels for OvisOCR3 \\
-Generation & \code{plain\_ocr} prompt; greedy decoding with thinking disabled \\
-CASIA validation & 512 tokens; protocol \code{567b0d02e4} \\
-Notebook holdout & 128 tokens; protocol \code{0f7b0a2e4b} \\
-Pilot notebook validation & 512 tokens; protocol \code{3836e38c30} \\
-Scoring & Strict CER for selection; \code{handwriting-punctuation-v1} for the secondary alignment \\
+Generation & \code{plain\_ocr} prompt, greedy decoding with thinking disabled \\
+CASIA validation & 512 tokens, protocol \code{567b0d02e4} \\
+Notebook holdout & 128 tokens, protocol \code{0f7b0a2e4b} \\
+Pilot notebook validation & 512 tokens, protocol \code{3836e38c30} \\
+Scoring & Strict CER for selection, \code{handwriting-punctuation-v1} for the secondary alignment \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -29,15 +42,62 @@ The following commands run from the OCR-Markdown repository root in a fresh CUDA
 uv sync --locked --extra training
 uv run --no-sync ocrmd sync --resources ovisocr3 casia
 uv run --no-sync ocrmd prepare --seed 42 --validation-ratio 0.1
+uv run --no-sync ocrmd train --arch hybrid --epochs 30 --batch-size 8 \
+  --seed 42 --device cuda -o .ocrmd/training/hybrid-repeat
 uv run --no-sync ocrmd benchmark --baseline --device cuda \
   --validation .ocrmd/prepared/casia -o .ocrmd/benchmarks/val-base
 uv run --no-sync ocrmd train --config configs/casia-lora.toml \
   --device cuda -o .ocrmd/training/casia-sft
 uv run --no-sync ocrmd benchmark --device cuda \
   --model .ocrmd/training/casia-sft/merged --validation .ocrmd/prepared/casia \
-  --compare-to .ocrmd/benchmarks/val-base/report.json -o .ocrmd/benchmarks/val-export
+  --compare-to .ocrmd/benchmarks/val-base/report.json \
+  -o .ocrmd/benchmarks/val-export
 \end{verbatim}
 \endgroup
 
 \lead{What the included data can reproduce.}
-The supplied Python code regenerates all six figures from aggregate counts without downloading a model. The split audit uses Python's seeded sampling of indices in sorted image-path order, with seeds 0 through 99. It requires the local dataset and prepared manifests. The bundle contains neither personal notebook images nor model weights or individual prediction files. Rechecking the crops, re-aligning output strings and verifying the case-folding comparison require the original records. The later plan to use 98 reviewed notebook lines plus 98 CASIA lines is distinct from the 146-line pilot; no score in this paper is attributed to that plan.
+The supplied Python code regenerates all six figures from aggregate counts without downloading a model. The split audit uses Python's seeded sampling of indices in sorted image-path order, with seeds 0 through 99. It requires the local dataset and prepared manifests. The bundle contains neither personal notebook images nor model weights or individual prediction files. Rechecking the crops, re-aligning output strings and verifying the case-folding comparison require the original records. The later plan to use 98 reviewed notebook lines plus 98 CASIA lines is distinct from the 146-line pilot. No score in this report is attributed to that plan.
+
+\clearpage
+\section{Evaluation checks}
+\subsection{Punctuation weighting}\label{app:weights}
+For equal-cost alignments, the strict scorer prefers diagonal moves, then deletions, then insertions. This convention affects individual error counts but leaves CER unchanged. A failed generation counts as an empty prediction. A truncated generation retains its decoded prefix. All principal OvisOCR3 comparisons completed.
+
+A full-width comma and a half-width comma may describe the same handwritten mark. In contrast, deleting the point in \code{3.14} changes the number. We therefore report a secondary, punctuation-weighted CER alongside the strict score. The algorithm solves the alignment again with modified costs. For prefixes of lengths $i$ and $j$, its recurrence is
+\begin{equation}
+ d_{i,j}=\min\{d_{i-1,j}+c_{\rm del},\ d_{i,j-1}+c_{\rm ins},\ d_{i-1,j-1}+c_{\rm sub}\}.
+\end{equation}
+The first column and row accumulate deletion and insertion costs. A width-only difference within designated punctuation costs zero, an enumeration comma versus a comma costs 0.25, and a Chinese full stop versus a dot costs 0.5. Inserting or deleting an ordinary mark costs 0.5. Other edits cost one. Rules for numbers, identifiers, marked code and formulas protect some technical punctuation at full cost. They do not recognize every context. Both CER variants use the same reference length. These weights express an engineering choice. We have no reader study validating them.
+
+\subsection{Text overlap audit}\label{app:audit}
+\lead{What would a random split have missed?}
+We sampled 800 lines without replacement from the same 8,000 for each of 100 seeds, using the remaining 7,200 as the comparison set each time. A validation line counted once if it matched any training line. On average, 131.37 of 800 lines (16.4\%) matched an entire transcript. With the fragment rule included, the mean rose to 758.52 (94.8\%), with a range of 740--775 across draws. The grouped split had zero matches by construction. This audit measures repeated text. We did not train on these random partitions, so the audit does not estimate how much overlap changes recognition accuracy.
+
+\paperfigure{overlap}{Text overlap under the same matching rule. Random validation shows the mean of 100 draws. Grouped validation uses the actual training split. The last two rows compare the 2,000 upstream test lines with either the 7,200 training lines or the full 8,000-line development pool. Exact matches take precedence over fragment matches.}{fig:overlap}
+
+
+\clearpage
+\section{Notebook sensitivity and reference checks}\label{app:notes}
+\subsection{Sensitivity to capitalization and source page}
+We lowercased ASCII letters in the references and predictions, leaving all 1,072 character positions intact. Strict edits changed from 29 versus 20 to 22 versus 19. Weighted edits became 17 for both models. Lines p024-09, p025-04, p026-01 and p026-05 account for the shift. Equal totals mask different mistakes. Our primary score retains case because it matters for identifiers.
+
+Lines on a page share lighting, handwriting and subject matter. We therefore removed each page in turn and recomputed CER. Both scores still favored adaptation, but p026 supplied five of the six weighted edits saved. Without it, the gap shrank from 0.56 to 0.11 percentage points (14 versus 13 edits on 885 characters) (Figure~\ref{fig:sensitivity}). Five pages cannot establish transfer to new writers.
+
+\paperfigure{sensitivity}{Each row gives the difference in pooled CER after omitting one page from both runs. Positive values favor adaptation. The bottom row highlights p026. The rows are not independent folds.}{fig:sensitivity}
+
+\subsection{Changing only the reference can change the interpretation}
+The first 136 development crops underwent separate image and text review. Of 102 human-confirmed records, 70 could be matched to earlier predictions by the SHA-256 digest of the crop. The other 32 images had changed, so reusing their old predictions would have confounded cropping and labeling. We rescored the 70 unchanged images with both the old and reviewed transcripts. Thirteen reference strings differed. Table~\ref{tab:review} shows the effect with the model outputs held constant.
+
+\begin{table}[!htbp]\centering
+\papertable{Same 70 development images and predictions, different references. Each score pair is base / adapted. The number of scored reference characters changes when the reference is corrected.}{tab:review}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Reference version & Characters & Strict CER & Weighted CER & Exact lines \\
+\midrule
+Initial AI draft & 941 & 7.33\% / 7.12\% & 5.05\% / 5.71\% & 32 / 33 \\
+Human-reviewed & 938 & 5.65\% / 5.22\% & 3.22\% / 3.89\% & 40 / 40 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+The adapted model's strict edit count changed from 67 to 49 without a single new prediction. On the reviewed references it beat the base by four strict edits (53 versus 49), yet one line, p008-05, contributed a six-edit improvement. Across the other 69 lines it made two more edits. Weighting punctuation favored the base, with 30.25 versus 36.50 edits. The reference audit tells us why small improvements deserve inspection. It cannot replace a human-reviewed holdout because these are development examples.

@@ -1,0 +1,27 @@
+% 组员按报告首页和作者元数据的顺序排列。
+\newcommand*{\trainingName}{Member A}
+\newcommand*{\trainingID}{}
+\newcommand*{\reviewName}{Member B}
+\newcommand*{\reviewID}{}
+\newcommand*{\dataName}{Member C}
+\newcommand*{\dataID}{}
+\newcommand*{\teamNames}{\trainingName, \reviewName, \dataName}
+\newcommand*{\namefont}{\normalsize}
+\InputIfFileExists{team-local.tex}{}{}
+
+\newcommand{\member}[2]{%
+  \begin{tabular}[t]{@{}l@{}}{\namefont #1}\\[-1pt]{\small #2}\end{tabular}}
+\newcommand{\teamContributions}{%
+  \section*{Individual Contributions}
+  \begingroup\small
+  \setlength{\aboverulesep}{6pt}\setlength{\belowrulesep}{6pt}
+  \noindent\begin{tabularx}{\linewidth}{@{}p{80pt}@{\hspace{13pt}}>{\raggedright\arraybackslash}X@{}}
+  \member{\trainingName}{\trainingID} &
+  \textbf{Post-training and validation.} Built and tested the OvisOCR3 fine-tuning pipeline, configured LoRA for both attention types and applied the loss only to the transcript and end token. Verified recovery from step 900 after a file lock disrupted validation and compared checkpoints across epochs.\\
+  \midrule
+  \member{\reviewName}{\reviewID} &
+  \textbf{Code review and technical writing.} Reviewed the code, moved resource initialization into a separate package and checked the build and tests. Synthesized research on sequence recognition and low-rank adaptation and helped write the methods and evaluation sections.\\
+  \midrule
+  \member{\dataName}{\dataID} &
+  \textbf{Dataset preparation and baseline testing.} Selected CASIA, exported and verified 10,000 labeled line images and checked for text overlap between training and validation. Implemented the baseline recognition command and compared CPU and Apple GPU outputs on the same sample.\\
+  \end{tabularx}\par\endgroup}

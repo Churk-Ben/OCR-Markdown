@@ -11,3 +11,13 @@ tmp/
 logs/
 .DS_Store
 /review/
+# 课程报告的本地署名与编译产物
+/reports/english-preprint/student.tex
+/reports/english-preprint/team-local.tex
+/reports/english-preprint/main.pdf
+/reports/english-preprint/main.aux
+/reports/english-preprint/main.out
+/reports/english-preprint/main.bbl
+/reports/english-preprint/main.blg
+/reports/english-preprint/main.log
+/reports/english-preprint/main.synctex.gz
