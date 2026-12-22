@@ -116,9 +116,9 @@ Module & Responsibility \\
 \clearpage
 \section{Data Processing}\label{sec:data}
 \subsection{CASIA source data and grouped validation}
-CASIA-HWDB contains offline images of handwritten Chinese~\cite{casia}. We used the line-level distribution provided by Teklia~\cite{teklia}, taking the first 8,000 training lines and first 2,000 test lines at a fixed revision. These are prefixes of the upstream splits. We do not treat them as a random sample of the full benchmark. The model results come from the project's December 17 experiment records~\cite{record}. We separately reconstructed the data split and ran the following overlap audit on the local labels.
+We used the first 8,000 training and 2,000 test lines from a fixed revision of Teklia's CASIA-HWDB distribution~\cite{casia,teklia}. These prefixes are nonrandom samples. Model scores come from the December 17 experiments~\cite{record}. We reconstructed the split and audited the local labels separately.
 
-Different images can contain the same sentence. For example, two writers may copy the same passage but wrap a line at different words. Exact string matching would miss the repeated passage. We removed Unicode whitespace for comparison and linked any two lines that shared a contiguous string of 12 characters. For shorter lines we required equality of the entire string. An inverted index maps each string to a line that contains it. A union--find structure then joins lines transitively. If A matches B and B matches C, all three stay together.
+Two writers can wrap the same passage at different words. To catch overlaps that exact matching misses, we removed Unicode whitespace and indexed contiguous 12-character strings. Shorter lines required an exact match. A union--find structure grouped lines sharing an indexed string transitively. If A matches B and B matches C, all three stay together.
 
 The 8,000 lines formed 770 groups, the largest containing 196 lines. We ordered groups by a seeded hash of their first image path and assigned whole groups to validation when doing so brought the total closer to 800. The resulting training set contained 7,200 lines and 184,843 scored characters. Validation contained 800 lines and 19,857 characters. The two sets shared no identical RGB images, complete transcripts or 12-character fragments under these rules. A shorter shared phrase can still occur in both sets, and we could not verify writer or document identity.
 
@@ -128,14 +128,22 @@ We also simulated 100 random partitions of the same size. On average, 758.52 of 
 Of the 2,000 test lines, 1,681 shared a 12-character fragment with training and another 29 short lines matched exactly. Including validation in the comparison left just 94 unmatched lines, of which only 20 were at least 12 characters long. Reporting the remaining 94 as a clean test set would therefore introduce a strong length bias. We use the test prefix for the overlap analysis only. All CASIA model comparisons below use validation data.
 
 \subsection{Preparing the notebook crops}
-We split 26 photographs of lecture notes ($3024\times4032$ pixels) by page before selecting lines. The first 21 pages contain operating systems notes and AI vocabulary. We held out the remaining two vocabulary pages and three machine learning pages. The two sets share a topic and may also share a writer.
+We split 26 notebook photographs ($3024\times4032$ pixels) before cropping. The first 21 pages cover operating systems and AI vocabulary. We held out two more vocabulary pages and three machine learning pages. The sets may share a writer.
 
-For each selected line, we mapped its bounding box from a $900\times1200$ preview back to the original photograph. A tight crop can remove a descender or a dot. A loose one can introduce an extra stroke from the next line. We therefore keep the image digest with each reviewed transcript, so that a change to the crop invalidates an old prediction for that line.
+We mapped boxes from a $900\times1200$ preview to the original photograph. Tight crops can lose dots or descenders, while loose crops can include neighboring strokes. An image digest ties each reviewed transcript to its crop and invalidates predictions when the crop changes.
 
-We cropped 136 development lines and 56 holdout lines, favoring clearly separable writing over crossed-out passages, diagrams and crowded margins. The 56 holdout references are AI-generated drafts. A match means agreement with a draft, even where a human reader might disagree. No holdout page entered the second-stage pilot (Table~\ref{tab:cohorts}).
+We chose 136 development and 56 holdout lines, favoring separable writing over diagrams, strikeouts and crowded margins. Holdout matches measure agreement with AI drafts. The pilot excluded all holdout pages (Table~\ref{tab:cohorts}).
+
+\ifdefined\notebookdir
+\begin{figure}[!htbp]\centering
+\includegraphics[width=\linewidth]{\notebookdir/p026-05.png}
+\caption{Full input for p026-05. Table~\ref{tab:cases} compares the two readings of the English phrase within this Chinese line.}
+\label{fig:notebook}
+\end{figure}
+\fi
 
 \begin{table}[!htbp]\centering
-\papertable{Evaluation cohorts. The 70-line audit and the 33-line pilot both draw from the 136 development candidates. Their counts must not be added as independent observations.}{tab:cohorts}
+\papertable{Evaluation cohorts. The audit and pilot both draw from the same 136 development lines.}{tab:cohorts}
 \begin{tabularx}{\linewidth}{@{}lrrX@{}}
 \toprule
 Cohort & Lines & Characters & Use and reference status \\

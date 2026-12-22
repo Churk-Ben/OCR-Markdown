@@ -41,10 +41,10 @@ When we exclude the same 43 images from both runs, 18,692 reference characters r
 \clearpage
 \subsection{Recognition of handwritten lecture notes}\label{sec:notes}
 
-The five holdout pages contain 56 crops and 1,072 scored characters. Against the draft transcripts, the base model made 29 edits and the merged first-stage model made 20. Strict CER fell from 2.71\% to 1.87\%. Weighted CER fell from 2.24\% to 1.68\%. The base and merged models both matched 38 lines, four newly matched after adaptation, one stopped matching, and 13 still differed from the draft. Counting edits rather than exact matches, nine lines improved, 44 tied and three worsened.
+On 56 holdout lines (1,072 characters), adaptation reduced edits from 29 to 20, strict CER from 2.71\% to 1.87\% and weighted CER from 2.24\% to 1.68\%. Both models matched 38 drafts exactly and both missed 13. Four lines gained an exact match and one lost it. Nine lines had fewer edits, 44 tied and three had more.
 
 \begin{table}[!htbp]\centering
-\papertable{Notebook results by source photograph. Each pair gives base / merged model results. The drafts are fixed within each pair. The page identifiers refer to the original photographs, not independent writers.}{tab:pages}
+\papertable{Base / adapted results against fixed drafts by photograph. Pages may share a writer.}{tab:pages}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrr@{}}
 \toprule
 Page & Topic & Lines & Characters & Strict edits & Weighted edits & Exact lines \\
@@ -60,24 +60,38 @@ Total & & 56 & 1,072 & 29 / 20 & 24 / 18 & 39 / 42 \\
 \end{tabular*}
 \end{table}
 
-The base model made only two insertions on the notebook images. After adaptation it made three. Substitutions dropped from 22 to 14 and deletions from five to three. On p022 the number of exact matches rose by two even though the total edit count did not change. Some short segments moved closer to the draft while others diverged. Concrete excerpts in Table~\ref{tab:cases} show why a claim about better recognition of all characters would be premature.
+Substitutions fell from 22 to 14 and deletions from five to three, while insertions rose from two to three. On p022, two more lines matched exactly with no net change in edits. In Table~\ref{tab:cases}, the adapted model recovered $\infty$ on p022-20 but added a mark after \code{00D} on p022-14.
 
 \begin{table}[!htbp]\centering
-\papertable{Selected prediction excerpts. Shared context and whitespace are omitted. The drafts are unverified.}{tab:cases}
-\begin{tabularx}{\linewidth}{@{}l l l l X@{}}
+\definecolor{mismatch}{HTML}{A34019}
+\newcommand{\diffchar}[1]{\textcolor{mismatch}{\textbf{#1}}}
+\ifdefined\notebookdir
+  \newcommand{\caseheading}{Handwriting}
+  \newcommand{\caseinput}[4]{\raisebox{\dimexpr 2.5pt-.5\height\relax}{%
+    \includegraphics[trim=#2bp 0bp #3bp 0bp,clip,width=118pt,height=24pt,keepaspectratio]{\notebookdir/#1.png}}}
+\else
+  \newcommand{\caseheading}{Feature}
+  \newcommand{\caseinput}[4]{#4}
+\fi
+\papertable{Excerpts without spaces. Orange marks differences from the unverified drafts. A bar indicates an omission.}{tab:cases}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lclll@{}}
 \toprule
-Line & Draft & Base & Adapted & Observation \\
+Line & \caseheading & Draft & Base & Adapted \\
 \midrule
-p026-01 & \code{K-Means} & \code{k-means} & \code{K-Means} & Both capitals match the draft.\\
-p026-05 & \code{2D/3DSpace} & \code{2d/3dspace} & \code{2D/3Dspace} & Both Ds match. The S stays lowercase.\\
-p022-20 & \code{infinity}$\infty$ & \code{infinity} & \code{infinity}$\infty$ & Symbol agrees with draft.\\
-p025-05 & \code{6.DecisionTree} & \code{6.DecisionTree} & \code{b.DecisionTree} & A digit becomes a letter.\\
-p022-14 & \code{OOD} & \code{00D} & \code{00D}$\surd$ & Zeros remain alongside a new mark.\\
+p026-01 & \caseinput{p026-01}{212}{776}{Capital letters} & \code{K-Means} & \code{\diffchar{k}-\diffchar{m}eans} & \code{K-Means}\\
+\addlinespace[3pt]
+p026-05 & \caseinput{p026-05}{1240}{926}{Mixed case} & \code{2D/3DSpace} & \code{2\diffchar{d}/3\diffchar{ds}pace} & \code{2D/3D\diffchar{s}pace}\\
+\addlinespace[3pt]
+p022-20 & \caseinput{p022-20}{40}{54}{Symbol omission} & \code{infinity}$\infty$ & \code{infinity}\textcolor{mismatch}{\rule[-1pt]{9pt}{.9pt}} & \code{infinity}$\infty$\\
+\addlinespace[3pt]
+p025-05 & \caseinput{p025-05}{16}{952}{List number} & \code{6.DecisionTree} & \code{6.DecisionTree} & \code{\diffchar{b}.DecisionTree}\\
+\addlinespace[3pt]
+p022-14 & \caseinput{p022-14}{28}{1870}{Extra mark} & \code{OOD} & \code{\diffchar{00}D} & \code{\diffchar{00}D}\textcolor{mismatch}{$\surd$}\\
 \bottomrule
-\end{tabularx}
+\end{tabular*}
 \end{table}
 
-The six-edit gain in the weighted score disappeared when we ignored English letter case. Five of those six edits came from a single photograph. A second analysis on 70 development lines also showed how changing a reference can change the ranking of the models. Appendix~\ref{app:notes} gives the calculations.
+Five of the six weighted edits saved came from p026. Ignoring case erased the overall gain. On 70 development lines, changing the references could reverse the model ranking (Appendix~\ref{app:notes}).
 
 \subsection{A second round of adaptation on notebook lines}
 We initialized a new rank-16 adapter on the merged first-stage model. The pilot mixed 73 development lines with 73 CASIA training lines and held out 33 notebook lines from five other development pages. Thirty additional development candidates were set aside. The pilot ran for one epoch at an initial learning rate of $3\times10^{-5}$, with 19 updates and 5.49\,GiB peak allocated training memory. We compared the reloaded models on the same 417 reference characters.

@@ -27,7 +27,13 @@ For an individual copy, create student.tex as shown below. It takes precedence o
     \renewcommand*{\studentid}{ID}
     \renewcommand*{\contribution}{\trainingContribution}
 
-Keep both identity files and signed PDFs private. Build the public PDF from a clean checkout without either local file. Check the author metadata before publishing.
+To show the full mixed-language line in Section 6.2 and five handwriting excerpts in Table 6, create a local `notebook-local.tex` with this definition.
+
+    \newcommand*{\notebookdir}{../../.ocrmd/prepared/notes-v0.2/lines/test/images}
+
+Use the original 56-line evaluation crops (p026-01, p026-05, p022-20, p025-05 and p022-14, all PNG). The table uses the original image dimensions to select excerpts. The PDF embeds the input lines even when only part of a line is visible. Without this file the table lists the feature under comparison instead.
+
+Keep identity files, notebook images and PDFs containing either private. Build the public PDF from a clean checkout without student.tex, team-local.tex or notebook-local.tex. Check the author metadata before publishing.
 
 Edit main.tex for the abstract, introduction, application context and related work. The remaining sections live in methods.tex, results.tex and appendix.tex. The layout is in preprint.sty. Bibliographic records are in references.bib. The source archive contains the report materials only. Course submission also requires the code and associated datasets.
 
