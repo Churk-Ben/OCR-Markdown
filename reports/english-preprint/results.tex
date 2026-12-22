@@ -38,6 +38,8 @@ On 43 erroneous lines the original output contained an internal newline. Equatio
 
 When we exclude the same 43 images from both runs, 18,692 reference characters remain. The base made 483 edits (2.58\% CER) and the adapter made 209 (1.12\%). Thus the advantage persists on the other 757 lines, but at a smaller magnitude. We defined the subset after seeing the base errors. Its purpose is to locate the change, not to produce a replacement benchmark.
 
+\IfFileExists{casia-local.tex}{\input{casia-cases}}{}
+
 \clearpage
 \subsection{Recognition of handwritten lecture notes}\label{sec:notes}
 

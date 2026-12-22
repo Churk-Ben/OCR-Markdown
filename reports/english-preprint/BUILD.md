@@ -33,7 +33,9 @@ To show the full mixed-language line in Section 6.2 and five handwriting excerpt
 
 Use the original 56-line evaluation crops (p026-01, p026-05, p022-20, p025-05 and p022-14, all PNG). The table uses the original image dimensions to select excerpts. The PDF embeds the input lines even when only part of a line is visible. Without this file the table lists the feature under comparison instead.
 
-Keep identity files, notebook images and PDFs containing either private. Build the public PDF from a clean checkout without student.tex, team-local.tex or notebook-local.tex. Check the author metadata before publishing.
+For the optional CASIA comparison page after Section 7.3, run `python casia_cases.py` here with Python 3.12+ before compiling. The script reads the original CASIA-HWDB2-line images and two local evaluation directories under `.ocrmd/`, `benchmarks/casia-base-validation-800` and `training/casia-sft/checkpoint-1800/validation`. It verifies the protocol, image and reference hashes, and edit counts for five selected examples. It writes `casia-local.tex` with the readings and relative image paths. Regenerate it when the records change. Omitting this file skips the page.
+
+Keep local identity files, evaluation material and illustrated or signed PDFs private. Build the public PDF from a clean checkout without student.tex, team-local.tex, notebook-local.tex or casia-local.tex. Check the author metadata before publishing.
 
 Edit main.tex for the abstract, introduction, application context and related work. The remaining sections live in methods.tex, results.tex and appendix.tex. The layout is in preprint.sty. Bibliographic records are in references.bib. The source archive contains the report materials only. Course submission also requires the code and associated datasets.
 

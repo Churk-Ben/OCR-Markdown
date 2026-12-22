@@ -1,0 +1,38 @@
+\clearpage
+\begingroup
+\definecolor{casiaInk}{HTML}{172C3C}
+\definecolor{casiaBlue}{HTML}{365D82}
+\definecolor{casiaTeal}{HTML}{08796D}
+\definecolor{casiaRust}{HTML}{A34019}
+\definecolor{casiaRule}{HTML}{BDCCD5}
+\font\casiaText="[FandolSong-Regular.otf]" at 11.5pt
+\font\casiaBold="[FandolSong-Bold.otf]" at 11.5pt
+\newcommand{\wrong}[1]{{\color{casiaRust}\casiaBold #1}}
+\newcommand{\gap}{\textcolor{casiaRust}{\makebox[11.5pt]{\rule[-1pt]{9pt}{1pt}}}}
+\newcommand{\reading}[3]{%
+  \noindent\makebox[63pt][l]{\sffamily\small\color{#1}#2}{\casiaText #3}\par}
+\newcounter{casiaPanel}
+\newcommand{\casiaCase}[8]{%
+  \ifnum\value{casiaPanel}>0 \vskip 7pt{\color{casiaRule}\hrule}\vskip 7pt\fi
+  \stepcounter{casiaPanel}%
+  \noindent{\sffamily\small\bfseries\color{casiaInk}(\alph{casiaPanel})\enspace #1}\hfill
+  {\sffamily\footnotesize\color{casiaBlue}Line #2\quad
+    Edits\enspace #3\,$\rightarrow$\,#4}\par
+  \vskip 4pt
+  \noindent\makebox[\linewidth][c]{\includegraphics[width=\linewidth,height=40pt,keepaspectratio]{#5}}\par
+  \vskip 3pt
+  \reading{casiaInk}{Reference}{#6}
+  \reading{casiaBlue}{Base}{#7}
+  \reading{casiaTeal}{Adapted}{#8}}
+
+\begin{figure}[p]
+\setlength{\parskip}{0pt}
+\subsection*{How the predictions changed on individual CASIA lines}
+\noindent In (a), the base model continued past the target line and produced seven extra characters. In (b), it omitted the middle character of the same name twice. The adapter matched both references. In (c)--(e), it corrected one substitution, repeated another and introduced a third.\par
+\vskip 10pt
+\input{casia-local}
+\vskip 6pt
+\caption{Five CASIA validation lines selected to illustrate error types. Each pair compares the base model with the adapter at step 1,800 on the same crop. Orange characters differ from the reference. Bars mark omissions. Whitespace is removed for scoring and display. Table~\ref{tab:epochs} reports results on all 800 lines.}
+\label{fig:casia-cases}
+\end{figure}
+\endgroup
